@@ -47,19 +47,6 @@ router.get("/:poolId", async (req: Request, res: Response) => {
     }
 
     // First check if the pool exists
-    const poolExistsQuery = `SELECT id FROM pools WHERE id = ?`;
-    const poolResult = await turso.execute({
-      sql: poolExistsQuery,
-      args: [poolId],
-    });
-
-    if (poolResult.rows.length === 0) {
-      console.log(`Pool ${poolId} not found in the database`);
-      return res
-        .status(404)
-        .json({ error: `Pool with id ${poolId} not found` });
-    }
-
     const { data: pool, error } = await supabase
       .from("pools")
       .select(
