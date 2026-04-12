@@ -81,7 +81,7 @@ router.get("/:poolId", async (req: Request, res: Response) => {
 
     const leagueData = await getLeagueData(String(pool.league));
 
-    const playersWithStats = pool.pool_players.map((pp) => {
+    const playersWithStats = pool.pool_players.map((pp: any) => {
       const playerTeams = pp.player_teams.map((pt: any) => {
         const stats = leagueData.find((t) => t.key === pt.key);
         return {
@@ -113,8 +113,8 @@ router.get("/:poolId", async (req: Request, res: Response) => {
       id: pool.id,
       name: pool.name,
       league: pool.league,
-      dateUpdated: pool.date_updated,
-      dateCreated: pool.date_created,
+      dateUpdated: pool.updated_at,
+      dateCreated: pool.created_at,
       players: playersWithStats,
       userId: userId,
     };

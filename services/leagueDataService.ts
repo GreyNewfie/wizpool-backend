@@ -19,7 +19,7 @@ export default async function getLeagueData(
 
     // If there is existing data check if it was updated today
     if (leagueDataRows.length > 0) {
-      const lastUpdate = leagueDataRows[0].date_updated;
+      const lastUpdate = leagueDataRows[0].updated_at;
       console.log("Last Update:", lastUpdate);
 
       let lastUpdatedMs: number | null = null;
@@ -97,7 +97,7 @@ export default async function getLeagueData(
         ): LeagueData[] {
           return processedTeamData.map((team) => ({
             ...team,
-            date_updated: dateUpdated,
+            updated_at: dateUpdated,
           }));
         }
 
@@ -134,7 +134,7 @@ export default async function getLeagueData(
     ): LeagueData[] {
       return processedTeamData.map((team) => ({
         ...team,
-        date_updated: dateUpdated,
+        updated_at: dateUpdated,
       }));
     }
 
@@ -171,7 +171,7 @@ export default async function getLeagueData(
       ): LeagueData[] {
         return processedTeamData.map((team) => ({
           ...team,
-          date_updated: dateUpdated,
+          updated_at: dateUpdated,
         }));
       }
 

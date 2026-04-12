@@ -97,8 +97,8 @@ router.get("/user/:userId", async (req: Request, res: Response) => {
 		id, 
 		name,
 		league,
-		date_updated,
-		date_created,
+		updated_at,
+		created_at,
 		user_pools!inner(user_id)
 		`,
       )
@@ -116,8 +116,8 @@ router.get("/user/:userId", async (req: Request, res: Response) => {
       id: p.id,
       name: p.name,
       league: p.league,
-      dateUpdated: p.date_updated,
-      dateCreated: p.date_created,
+      dateUpdated: p.updated_at,
+      dateCreated: p.created_at,
     }));
 
     res.status(200).json(formattedPools);
