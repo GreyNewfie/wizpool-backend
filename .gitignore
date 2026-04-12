@@ -30,3 +30,4 @@ dist-ssr
 *.key
 *.pem
 .vercel
+.env*.local
