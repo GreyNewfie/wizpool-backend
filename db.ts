@@ -1,12 +1,15 @@
-import { createClient } from '@libsql/client';
+import "dotenv/config";
+import { createClient } from "@supabase/supabase-js";
 
-require('dotenv').config();
+// Vercel integration provides these automatically
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
-if (!process.env.TURSO_DATABASE_URL) {
-	throw new Error('TURSO_DATABASE_URL environment variable is not set');
+if (!supabaseUrl || !supabaseKey) {
+  throw new Error(
+    "Supabase credentials not found. Check your Vercel integration.",
+  );
 }
 
-export const turso = createClient({
-	url: process.env.TURSO_DATABASE_URL,
-	authToken: process.env.TURSO_AUTH_TOKEN,
-});
+export const supabase = createClient(supabaseUrl, supabaseKey);

@@ -1,198 +1,187 @@
-import { turso } from '../db';
-import processData from './dataProcessor';
-import { LeagueData, ProcessedTeamData } from '../types';
-import { nflTeams, nbaTeams, mlbTeams } from '../data/teamsCatalog';
+import { supabase } from "../db";
+import processData from "./dataProcessor";
+import { LeagueData, ProcessedTeamData } from "../types";
+import { nflTeams, nbaTeams, mlbTeams } from "../data/teamsCatalog";
 
 export default async function getLeagueData(
-	league: string
+  league: string,
 ): Promise<LeagueData[]> {
-	try {
-		const existingData = await turso.execute({
-			sql: `SELECT * FROM ${league}_data`,
-			args: [],
-		});
+  try {
+    const { data: existingLeagueData, error: selectError } = await supabase
+      .from(`${league.toLowerCase()}_data`)
+      .select("*");
 
-		// Cast the rows to LeagueData[]
-		const existingLeagueData: LeagueData[] = existingData.rows.map(
-			(row: any) => ({
-				key: row.key,
-				city: row.city,
-				name: row.name,
-				conference: row.conference,
-				division: row.division,
-				wins: row.wins,
-				losses: row.losses,
-				date_updated: row.date_updated,
-			})
-		);
+    if (selectError) {
+      console.warn(`Error fetching ${league}_data`, selectError.message);
+    }
 
-		// If there is existing data check if it was updated today
-		if (existingLeagueData.length > 0) {
-			const lastUpdate = existingLeagueData[0].date_updated;
-			console.log('Last Update:', lastUpdate);
+    const leagueDataRows = (existingLeagueData || []) as LeagueData[];
 
-			let lastUpdatedMs: number | null = null;
-			if (typeof lastUpdate === 'string') {
-				// Normalize common DB timestamp format "YYYY-MM-DD HH:MM:SS" to ISO-like for parsing
-				const normalized = lastUpdate.replace(' ', 'T');
-				const parsed = Date.parse(normalized);
-				if (!Number.isNaN(parsed)) lastUpdatedMs = parsed;
-			}
+    // If there is existing data check if it was updated today
+    if (leagueDataRows.length > 0) {
+      const lastUpdate = leagueDataRows[0].updated_at;
+      console.log("Last Update:", lastUpdate);
 
-			if (lastUpdatedMs !== null) {
-				const now = Date.now();
-				const HOUR_MS = 60 * 60 * 1000;
-				if (now - lastUpdatedMs < HOUR_MS) {
-					console.log('League data is fresh (<1 hour); serving from db');
-					return existingLeagueData;
-				}
-			}
-		}
+      let lastUpdatedMs: number | null = null;
+      if (typeof lastUpdate === "string") {
+        // Normalize common DB timestamp format "YYYY-MM-DD HH:MM:SS" to ISO-like for parsing
+        const normalized = lastUpdate.replace(" ", "T");
+        const parsed = Date.parse(normalized);
+        if (!Number.isNaN(parsed)) lastUpdatedMs = parsed;
+      }
 
-		// If reach here data doesn't exist or is outdated, fetch new data from external API and update the database
-		let apiUrl = process.env[`${league.toUpperCase()}_API_URL`];
-		if (!apiUrl)
-			throw new Error(
-				`${league.toUpperCase()}_API_URL environment variable is not set`
-			);
+      if (lastUpdatedMs !== null) {
+        const now = Date.now();
+        const HOUR_MS = 60 * 60 * 1000;
+        if (now - lastUpdatedMs < HOUR_MS) {
+          console.log("League data is fresh (<1 hour); serving from db");
+          return leagueDataRows;
+        }
+      }
+    }
 
-		// Determine season year using an August-July window.
-		// Example: Aug 2024 - Jul 2025 => 2024; Aug 2025 - Jul 2026 => 2025
-		function getSeasonYear(d: Date): number {
-			const year = d.getFullYear();
-			const month = d.getMonth(); // 0=Jan, 7=Aug
-			return month >= 7 ? year : year - 1;
-		}
+    // If reach here data doesn't exist or is outdated, fetch new data from external API and update the database
+    let apiUrl = process.env[`${league.toUpperCase()}_API_URL`];
+    if (!apiUrl)
+      throw new Error(
+        `${league.toUpperCase()}_API_URL environment variable is not set`,
+      );
 
-		// TODO: Support past seasons by storing season-specific snapshots in DB.
-		// For now, derive season year from the current date (Aug–Jul window).
-		const seasonYear = getSeasonYear(new Date());
+    // Determine season year using an August-July window.
+    // Example: Aug 2024 - Jul 2025 => 2024; Aug 2025 - Jul 2026 => 2025
+    function getSeasonYear(d: Date): number {
+      const year = d.getFullYear();
+      const month = d.getMonth(); // 0=Jan, 7=Aug
+      return month >= 7 ? year : year - 1;
+    }
 
-		// Allow two ways to specify the API URL:
-		// 1) Use a placeholder token {SEASON} in the env url to be replaced (preferred)
-		// 2) If the URL contains a concrete Standings/<year>, replace the year with the computed seasonYear
-		if (apiUrl.includes('{SEASON}')) {
-			apiUrl = apiUrl.replace('{SEASON}', String(seasonYear));
-		} else {
-			apiUrl = apiUrl.replace(/(Standings\/)\d{4}/, `$1${seasonYear}`);
-		}
+    // TODO: Support past seasons by storing season-specific snapshots in DB.
+    // For now, derive season year from the current date (Aug–Jul window).
+    const seasonYear = getSeasonYear(new Date());
 
-		// Fetch and process new data
-		const newData: ProcessedTeamData[] = await processData(league, apiUrl);
-		if (!newData)
-			throw new Error(`${league.toUpperCase()} data processing failed`);
+    // Allow two ways to specify the API URL:
+    // 1) Use a placeholder token {SEASON} in the env url to be replaced (preferred)
+    // 2) If the URL contains a concrete Standings/<year>, replace the year with the computed seasonYear
+    if (apiUrl.includes("{SEASON}")) {
+      apiUrl = apiUrl.replace("{SEASON}", String(seasonYear));
+    } else {
+      apiUrl = apiUrl.replace(/(Standings\/)\d{4}/, `$1${seasonYear}`);
+    }
 
-		// If the external API returned success but no teams (preseason/offseason),
-		// return our static catalog instead of writing empties to the DB.
-		if (Array.isArray(newData) && newData.length === 0) {
-			const todayEmpty = new Date().toLocaleDateString('en-US');
-			const catalogEmptyCase: ProcessedTeamData[] = (() => {
-				switch (league.toLowerCase()) {
-					case 'nfl':
-						return nflTeams;
-					case 'nba':
-						return nbaTeams;
-					case 'mlb':
-						return mlbTeams;
-					default:
-						return [];
-				}
-			})();
+    // Fetch and process new data
+    const newData: ProcessedTeamData[] = await processData(league, apiUrl);
+    if (!newData)
+      throw new Error(`${league.toUpperCase()} data processing failed`);
 
-			if (catalogEmptyCase.length > 0) {
-				function mapProcessTeamDatatoLeagueData(
-					processedTeamData: ProcessedTeamData[],
-					dateUpdated: string
-				): LeagueData[] {
-					return processedTeamData.map((team) => ({
-						...team,
-						date_updated: dateUpdated,
-					}));
-				}
+    // If the external API returned success but no teams (preseason/offseason),
+    // return our static catalog instead of writing empties to the DB.
+    if (Array.isArray(newData) && newData.length === 0) {
+      const todayEmpty = new Date().toLocaleDateString("en-US");
+      const catalogEmptyCase: ProcessedTeamData[] = (() => {
+        switch (league.toLowerCase()) {
+          case "nfl":
+            return nflTeams;
+          case "nba":
+            return nbaTeams;
+          case "mlb":
+            return mlbTeams;
+          default:
+            return [];
+        }
+      })();
 
-				console.warn(
-					`External data empty for ${league.toUpperCase()}; serving fallback teams catalog.`,
-				);
-				return mapProcessTeamDatatoLeagueData(catalogEmptyCase, todayEmpty);
-			}
-		}
+      if (catalogEmptyCase.length > 0) {
+        function mapProcessTeamDatatoLeagueData(
+          processedTeamData: ProcessedTeamData[],
+          dateUpdated: string,
+        ): LeagueData[] {
+          return processedTeamData.map((team) => ({
+            ...team,
+            updated_at: dateUpdated,
+          }));
+        }
 
-		// Clear old data from the database
-		await turso.execute({
-			sql: `DELETE FROM ${league}_data`,
-			args: [],
-		});
+        console.warn(
+          `External data empty for ${league.toUpperCase()}; serving fallback teams catalog.`,
+        );
+        return mapProcessTeamDatatoLeagueData(catalogEmptyCase, todayEmpty);
+      }
+    }
 
-		// Insert new data into the database
-		for (const team of newData) {
-			await turso.execute({
-				sql: `INSERT INTO ${league}_data (key, city, name, conference, division, wins, losses) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				args: [
-					team.key,
-					team.city,
-					team.name,
-					team.conference,
-					team.division,
-					team.wins,
-					team.losses,
-				],
-			});
-		}
+    // Clear old data from the database
+    await supabase.from(`${league.toLowerCase()}_data`).delete().neq("key", "");
 
-		function mapProcessTeamDatatoLeagueData(
-			processedTeamData: ProcessedTeamData[],
-			dateUpdated: string
-		): LeagueData[] {
-			return processedTeamData.map((team) => ({
-				...team,
-				date_updated: dateUpdated,
-			}));
-		}
+    // Insert new data into the database
+    const { error: insertError } = await supabase
+      .from(`${league.toLowerCase()}_data`)
+      .insert(
+        newData.map((team) => ({
+          key: team.key,
+          city: team.city,
+          name: team.name,
+          conference: team.conference,
+          division: team.division,
+          wins: team.wins,
+          losses: team.losses,
+        })),
+      );
 
-		const today = new Date().toLocaleDateString('en-US');
-		const leagueData = mapProcessTeamDatatoLeagueData(newData, today);
+    if (insertError) throw insertError;
 
-		console.log(`${league.toUpperCase()} data is updated and stored in db`);
-		// Return the new data
-		return leagueData;
-	} catch (error) {
-		console.error(`Error in getLeagueData for ${league}:`, error);
+    function mapProcessTeamDatatoLeagueData(
+      processedTeamData: ProcessedTeamData[],
+      dateUpdated: string,
+    ): LeagueData[] {
+      return processedTeamData.map((team) => ({
+        ...team,
+        updated_at: dateUpdated,
+      }));
+    }
 
-		// Fallback: return a static, season-agnostic teams catalog.
-		// This supports the Draft page when seasonal data is unavailable (e.g., preseason).
-		const today = new Date().toLocaleDateString('en-US');
+    const today = new Date().toLocaleDateString("en-US");
+    const leagueData = mapProcessTeamDatatoLeagueData(newData, today);
 
-		const catalog: ProcessedTeamData[] = (() => {
-			switch (league.toLowerCase()) {
-				case 'nfl':
-					return nflTeams;
-				case 'nba':
-					return nbaTeams;
-				case 'mlb':
-					return mlbTeams;
-				default:
-					return [];
-			}
-		})();
+    console.log(`${league.toUpperCase()} data is updated and stored in db`);
+    // Return the new data
+    return leagueData;
+  } catch (error) {
+    console.error(`Error in getLeagueData for ${league}:`, error);
 
-		if (catalog.length > 0) {
-			function mapProcessTeamDatatoLeagueData(
-				processedTeamData: ProcessedTeamData[],
-				dateUpdated: string
-			): LeagueData[] {
-				return processedTeamData.map((team) => ({
-					...team,
-					date_updated: dateUpdated,
-				}));
-			}
+    // Fallback: return a static, season-agnostic teams catalog.
+    // This supports the Draft page when seasonal data is unavailable (e.g., preseason).
+    const today = new Date().toLocaleDateString("en-US");
 
-			console.warn(
-				`Returning fallback ${league.toUpperCase()} teams catalog due to missing/empty seasonal data.`,
-			);
-			return mapProcessTeamDatatoLeagueData(catalog, today);
-		}
+    const catalog: ProcessedTeamData[] = (() => {
+      switch (league.toLowerCase()) {
+        case "nfl":
+          return nflTeams;
+        case "nba":
+          return nbaTeams;
+        case "mlb":
+          return mlbTeams;
+        default:
+          return [];
+      }
+    })();
 
-		// If no catalog exists, rethrow to preserve error behavior
-		throw error;
-	}
+    if (catalog.length > 0) {
+      function mapProcessTeamDatatoLeagueData(
+        processedTeamData: ProcessedTeamData[],
+        dateUpdated: string,
+      ): LeagueData[] {
+        return processedTeamData.map((team) => ({
+          ...team,
+          updated_at: dateUpdated,
+        }));
+      }
+
+      console.warn(
+        `Returning fallback ${league.toUpperCase()} teams catalog due to missing/empty seasonal data.`,
+      );
+      return mapProcessTeamDatatoLeagueData(catalog, today);
+    }
+
+    // If no catalog exists, rethrow to preserve error behavior
+    throw error;
+  }
 }
