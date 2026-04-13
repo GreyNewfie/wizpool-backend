@@ -58,9 +58,6 @@ router.get("/:poolId", async (req: Request, res: Response) => {
 				player_team_name,
 				players (
 					name
-				),
-				player_teams (
-					team_key
 				)
 			)
 			`,
@@ -69,7 +66,6 @@ router.get("/:poolId", async (req: Request, res: Response) => {
       .eq("user_pools.user_id", userId)
       .single();
 
-    // Handle missing pool
     if (error) {
       if (error.code === "PGRST116")
         return res
@@ -79,13 +75,31 @@ router.get("/:poolId", async (req: Request, res: Response) => {
       throw error;
     }
 
+    // Fetch player_teams separately for this pool
+    const { data: playerTeamsData, error: playerTeamsError } = await supabase
+      .from("player_teams")
+      .select("player_id, team_key")
+      .eq("pool_id", poolId);
+
+    if (playerTeamsError) throw playerTeamsError;
+
+    // Group player_teams by player_id
+    const playerTeamsMap: Record<string, string[]> = {};
+    for (const pt of playerTeamsData || []) {
+      if (!playerTeamsMap[pt.player_id]) {
+        playerTeamsMap[pt.player_id] = [];
+      }
+      playerTeamsMap[pt.player_id].push(pt.team_key);
+    }
+
     const leagueData = await getLeagueData(String(pool.league));
 
     const playersWithStats = pool.pool_players.map((pp: any) => {
-      const playerTeams = pp.player_teams.map((pt: any) => {
-        const stats = leagueData.find((t) => t.key === pt.key);
+      const teamKeys = playerTeamsMap[pp.player_id] || [];
+      const playerTeams = teamKeys.map((teamKey: string) => {
+        const stats = leagueData.find((t) => t.key === teamKey);
         return {
-          key: pt.team_key,
+          key: teamKey,
           ...stats,
         };
       });
