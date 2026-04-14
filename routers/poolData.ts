@@ -30,6 +30,8 @@ router.post("/", async (req, res) => {
       league,
     });
 
+    if (error) throw error;
+
     console.log(`Pool ${name} added to database`);
     res.status(201).json({ message: `Pool ${name} created successfully` });
   } catch (error) {

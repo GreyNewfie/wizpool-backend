@@ -109,7 +109,12 @@ export default async function getLeagueData(
     }
 
     // Clear old data from the database
-    await supabase.from(`${league.toLowerCase()}_data`).delete().neq("key", "");
+    const { error: deleteError } = await supabase
+      .from(`${league.toLowerCase()}_data`)
+      .delete()
+      .neq("key", "");
+
+    if (deleteError) throw deleteError;
 
     // Insert new data into the database
     const { error: insertError } = await supabase

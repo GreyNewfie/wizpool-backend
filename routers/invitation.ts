@@ -93,8 +93,7 @@ router.post("/:poolId", async (req: Request, res: Response) => {
       const { error: updateInviteError } = await supabase
         .from("pool_invitations")
         .update({ status: "accepted" })
-        .eq("invitee_id", inviteeId)
-        .eq("pool_id", poolId);
+        .eq("id", invitationId);
 
       if (updateInviteError) throw updateInviteError;
     } else {
@@ -176,7 +175,7 @@ router.put("/:poolId/accept", async (req: Request, res: Response) => {
     const { error: updateInviteError } = await supabase
       .from("pool_invitations")
       .update({ status: "accepted", invitee_id: userId })
-      .eq("pool_id", poolId);
+      .eq("id", invitation.id);
 
     if (updateInviteError) throw updateInviteError;
 

@@ -20,6 +20,8 @@ router.post("/", async (req, res) => {
       pool_id,
     });
 
+    if (error) throw error;
+
     res.status(200).json({
       message: `Player ${player_id} team ${team_key} was successfully stored to player_pools table`,
     });

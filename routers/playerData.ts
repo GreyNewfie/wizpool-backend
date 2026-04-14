@@ -14,6 +14,8 @@ router.post("/", async (req, res) => {
 
     const { error } = await supabase.from("players").insert({ id, name });
 
+    if (error) throw error;
+
     console.log(`Player ${name} added to database`);
     res.status(201).json({ message: `Player ${name} created successfully` });
   } catch (error) {

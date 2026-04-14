@@ -24,6 +24,8 @@ router.post("/", async (req, res) => {
       player_team_name,
     });
 
+    if (error) throw error;
+
     console.log(
       `Pool ${pool_name} player ${player_team_name} has been added to pool_players table`,
     );
