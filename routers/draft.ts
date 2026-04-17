@@ -24,6 +24,19 @@ router.post("/init", async (req: Request, res: Response) => {
       .json({ error: "poolId is required to initialize the draft" });
   }
 
+  const { data: existing } = await supabase
+    .from("draft_sessions")
+    .select("id")
+    .eq("pool_id", poolId)
+    .in("status", ["pre_draft", "drafting"])
+    .single();
+
+  if (existing) {
+    return res
+      .status(409)
+      .json({ message: "Draft already in pregress for this pool" });
+  }
+
   // Fetch pool members
   const { data: players, error: fetchPlayersError } = await supabase
     .from("pool_players")
