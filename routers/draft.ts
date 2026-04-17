@@ -5,33 +5,71 @@ import {
   DraftSession,
 } from "../types/index";
 import { supabase } from "../db";
+import { shuffle } from "../services/draftServices";
 
 const router = Router();
 
 router.post("/init", async (req: Request, res: Response) => {
-  //   const authReq = req as AuthenticatedRequest;
+  const authReq = req as AuthenticatedRequest;
 
-  //   if (!authReq.auth.userId) {
-  //     return res.status(401).json({ error: "Unauthorized" });
-  //   }
+  if (!authReq.auth.userId) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
 
   const { poolId } = req.body as InitDraftRequest;
 
   if (!poolId) {
-    res
+    return res
       .status(400)
       .json({ error: "poolId is required to initialize the draft" });
   }
 
   // Fetch pool members
-  const { data: players, error } = await supabase
+  const { data: players, error: fetchPlayersError } = await supabase
     .from("pool_players")
     .select("*")
     .eq("pool_id", poolId);
-  // Shuffle the draft order
-  // Create a draft_sessions record
 
-  res.json({ message: "Players:", players });
+  if (fetchPlayersError) {
+    console.error(
+      "Supabase fetch error:",
+      fetchPlayersError.message,
+      fetchPlayersError.details,
+    );
+    return res.status(500).json({ error: "Failed to fetch pool players" });
+  }
+
+  if (!players || players.length === 0) {
+    return res.status(404).json({ error: "No players found for this pool" });
+  }
+
+  // Shuffle the draft order
+  const shuffledPlayers = shuffle(players);
+
+  // Create a draft_sessions record
+  const { data: draftSession, error: createDraftError } = await supabase
+    .from("draft_sessions")
+    .insert({
+      pool_id: poolId,
+      status: "pre_draft",
+      pick_order: shuffledPlayers.map((p) => p.user_id),
+      current_pick_index: 0,
+    })
+    .select("*")
+    .single();
+
+  if (createDraftError) {
+    console.error(
+      "Supabase insert error:",
+      createDraftError.message,
+      createDraftError.details,
+    );
+    return res.status(500).json({ error: "Failed to create draft session" });
+  }
+
+  // Return draft_session
+  console.log("Draft session created:", draftSession);
+  res.status(200).json({ draftSession });
 });
 
 export default router;
