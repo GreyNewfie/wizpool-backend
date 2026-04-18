@@ -65,7 +65,7 @@ router.post("/init", async (req: Request, res: Response) => {
     .insert({
       pool_id: poolId,
       status: "pre_draft",
-      pick_order: shuffledPlayers.map((p) => p.user_id),
+      pick_order: shuffledPlayers.map((p) => p.player_id),
       current_pick_index: 0,
     })
     .select("*")
