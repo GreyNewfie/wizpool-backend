@@ -92,6 +92,15 @@ router.post("/:poolId", async (req: Request, res: Response) => {
 
       if (userPoolError) throw userPoolError;
 
+      // Add user's Clerk user ID to pool_players to validate the user during live draft
+      const { error: addClerkUserIdError } = await supabase
+        .from("pool_players")
+        .update({ user_id: inviteeId })
+        .eq("pool_id", poolId)
+        .eq("player_id", playerId);
+
+      if (addClerkUserIdError) throw addClerkUserIdError;
+
       const { error: updateInviteError } = await supabase
         .from("pool_invitations")
         .update({ status: "accepted" })
@@ -173,6 +182,15 @@ router.put("/:poolId/accept", async (req: Request, res: Response) => {
     });
 
     if (addUserError) throw addUserError;
+
+    // Add user's Clerk ID to pool_players table to validate player during live draft
+    const { error: addClerkUserIdError } = await supabase
+      .from("pool_players")
+      .update({ user_id: userId })
+      .eq("player_id", invitation.player_id)
+      .eq("pool_id", poolId);
+
+    if (addClerkUserIdError) throw addClerkUserIdError;
 
     const { error: updateInviteError } = await supabase
       .from("pool_invitations")
