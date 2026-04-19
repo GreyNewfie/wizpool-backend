@@ -16,10 +16,11 @@ router.post("/:poolId", async (req: Request, res: Response) => {
 
   try {
     const { poolId } = req.params;
-    const { email } = req.body;
+    const { email, playerId } = req.body;
     const requestorId = authReq.auth.userId;
 
-    if (!email) return res.status(400).json({ error: "Email is required" });
+    if (!email || !playerId)
+      return res.status(400).json({ error: "Email and playerId are required" });
 
     // Step 1: Verify the requester is the pool owner
     const { data: pool, error: poolError } = await supabase
@@ -69,6 +70,7 @@ router.post("/:poolId", async (req: Request, res: Response) => {
         inviter_id: userId,
         invitee_email: email,
         invitee_id: inviteeId,
+        player_id: playerId,
         status: "pending",
       })
       .select()
