@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import {
   AuthenticatedRequest,
   InitDraftRequest,
-  DraftSession,
+  DraftPick,
 } from "../types/index";
 import { supabase } from "../db";
 import { shuffle } from "../services/draftServices";
@@ -83,6 +83,134 @@ router.post("/init", async (req: Request, res: Response) => {
   // Return draft_session
   console.log("Draft session created:", draftSession);
   res.status(200).json({ draftSession });
+});
+
+router.post("/pick", async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const userId = authReq.auth.userId;
+
+  if (!userId) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  try {
+    const { session_id: sessionId, team_key: teamKey } = req.body as DraftPick;
+
+    if (!sessionId || !teamKey) {
+      return res.status(400).json({
+        error: "Session ID and Team Key are required to process pick",
+      });
+    }
+
+    const { data: draftSession, error: errorFetchingDraft } = await supabase
+      .from("draft_sessions")
+      .select("*")
+      .eq("id", sessionId)
+      .single();
+
+    if (errorFetchingDraft) {
+      console.error(
+        "Supabase error fetching draft session:",
+        errorFetchingDraft,
+      );
+      return res.status(404).json({ error: "Could not find a draft session" });
+    }
+
+    const {
+      pick_order: pickOrder,
+      current_pick_index: currentPickIndex,
+      status,
+    } = draftSession;
+
+    // Look up player for this Clerk user
+    const { data: poolPlayer, error: getPoolPlayerError } = await supabase
+      .from("pool_players")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("pool_id", draftSession.pool_id)
+      .single();
+
+    if (getPoolPlayerError) throw getPoolPlayerError;
+
+    // Validate it's their turn
+    if (pickOrder[currentPickIndex] !== poolPlayer.player_id)
+      return res.status(403).json({ error: "It's not your turn" });
+
+    // Validate team isn't already picked
+    const { data: existingPick } = await supabase
+      .from("draft_picks")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("team_key", teamKey)
+      .maybeSingle();
+
+    if (existingPick)
+      return res
+        .status(409)
+        .json({ error: "This team has already been picked" });
+
+    // Save pick to draft_picks
+    const { error: savePickError } = await supabase.from("draft_picks").insert({
+      session_id: sessionId,
+      player_id: poolPlayer.player_id,
+      team_key: teamKey,
+      pick_number: currentPickIndex,
+    });
+
+    if (savePickError) throw savePickError;
+
+    // Increment pick count, and check if draft is complete
+    const newIndex = currentPickIndex + 1;
+    const isComplete = newIndex >= pickOrder.length;
+
+    const { data: updatedDraftSession, error: updatePickError } = await supabase
+      .from("draft_sessions")
+      .update({
+        current_pick_index: newIndex,
+        status: isComplete ? "completed" : "drafting",
+      })
+      .eq("id", sessionId)
+      .select()
+      .single();
+
+    if (updatePickError) throw updatePickError;
+
+    // If draft is complete, persist all picks to player_teams
+    if (isComplete) {
+      const { data: allPicks, error: fetchPicksError } = await supabase
+        .from("draft_picks")
+        .select("player_id, team_key")
+        .eq("session_id", sessionId);
+
+      if (fetchPicksError) throw fetchPicksError;
+
+      const playerTeamsToInsert = allPicks.map((pick) => ({
+        player_id: pick.player_id,
+        team_key: pick.team_key,
+        pool_id: draftSession.pool_id,
+      }));
+
+      const { error: insertTeamsError } = await supabase
+        .from("player_teams")
+        .insert(playerTeamsToInsert);
+
+      if (insertTeamsError) throw insertTeamsError;
+    }
+
+    // Return updated state
+    res.status(200).json({
+      message: "Pick saved successfully",
+      pick: {
+        player_id: poolPlayer.player_id,
+        team_key: teamKey,
+        pick_number: currentPickIndex,
+      },
+      updatedDraft: updatedDraftSession,
+    });
+  } catch (error) {
+    console.error("Error processing pick:", error);
+    res.status(500).json({ error: "Failed to process pick" });
+  }
 });
 
 export default router;
