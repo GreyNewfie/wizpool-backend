@@ -34,7 +34,7 @@ router.post("/init", async (req: Request, res: Response) => {
   if (existing) {
     return res
       .status(409)
-      .json({ message: "Draft already in pregress for this pool" });
+      .json({ message: "Draft already in progress for this pool" });
   }
 
   // Fetch pool members
@@ -121,6 +121,9 @@ router.post("/pick", async (req: Request, res: Response) => {
       current_pick_index: currentPickIndex,
       status,
     } = draftSession;
+
+    if (status !== "drafting")
+      return res.status(400).json({ error: "Draft is not currently active" });
 
     // Look up player for this Clerk user
     const { data: poolPlayer, error: getPoolPlayerError } = await supabase
