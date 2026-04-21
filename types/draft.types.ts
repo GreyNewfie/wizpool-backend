@@ -22,6 +22,10 @@ export interface DraftPick {
   picked_at: string;
 }
 
+export interface StartDraftRequest {
+  sessionId: string;
+}
+
 export interface InitDraftRequest {
   poolId: string;
 }
