@@ -215,10 +215,11 @@ router.post("/", async (req, res) => {
 
     if (teamsError) throw teamsError;
 
-    // 5. Insert user_pools relationship
+    // 5. Insert user_pools relationship and make creator the admin
     const { error: userPoolError } = await supabase.from("user_pools").insert({
       user_id: poolData.userId,
       pool_id: poolData.id,
+      role: "admin",
     });
 
     if (userPoolError) throw userPoolError;
