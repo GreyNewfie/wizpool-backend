@@ -1,6 +1,5 @@
 import { Router, Request, Response } from "express";
 import { supabase } from "../db";
-import { PoolData } from "../types";
 import { AuthenticatedRequest } from "../types/index";
 
 const router = Router();
@@ -9,38 +8,6 @@ const router = Router();
 function formatISODate(isoDateString: string) {
   return isoDateString.replace("T", " ").split(".")[0];
 }
-
-router.post("/", async (req, res) => {
-  const authReq = req as AuthenticatedRequest;
-
-  if (!authReq.auth.userId) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-
-  try {
-    const { id, name, league } = req.body as PoolData;
-
-    if (!id || !name || !league) {
-      return res.status(400).send("An id, name, and league are required");
-    }
-
-    const { error } = await supabase.from("pools").insert({
-      id,
-      name,
-      league,
-    });
-
-    if (error) throw error;
-
-    console.log(`Pool ${name} added to database`);
-    res.status(201).json({ message: `Pool ${name} created successfully` });
-  } catch (error) {
-    console.log("Error adding pool to database: ", error);
-    console.log("Pool data that failed to add: ", req.body);
-
-    res.status(500).json({ error: "Failed to add pool" });
-  }
-});
 
 // Get pool by pool ID
 router.get("/:poolId", async (req: Request, res: Response) => {
