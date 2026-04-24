@@ -291,10 +291,10 @@ router.get("/session/:sessionId", async (req: Request, res: Response) => {
 
   try {
     const { sessionId } = req.params;
-    // Get Pool ID
+
     const { data: poolData, error: poolDataError } = await supabase
       .from("draft_sessions")
-      .select("pool_id")
+      .select("*")
       .eq("id", sessionId)
       .single();
 
@@ -306,7 +306,7 @@ router.get("/session/:sessionId", async (req: Request, res: Response) => {
         .status(404)
         .json({ error: "Could not find the Pool ID for this draft" });
 
-    // Check if user is pool member
+    // Check if user is a pool member
     const { data: poolMember, error: poolMemberError } = await supabase
       .from("user_pools")
       .select("*")
@@ -321,6 +321,8 @@ router.get("/session/:sessionId", async (req: Request, res: Response) => {
       return res
         .status(403)
         .json({ error: "You're not authorized to access this draft" });
+
+    res.status(200).json({ data: poolData });
   } catch (error) {
     console.error("Error fetching draft session:", error);
     return res.status(500).json({ error: "Internal server error" });
