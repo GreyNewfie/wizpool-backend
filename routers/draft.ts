@@ -283,4 +283,48 @@ router.post("/pick", async (req: Request, res: Response) => {
   }
 });
 
+router.get("/session/:sessionId", async (req: Request, res: Response) => {
+  const authRequest = req as AuthenticatedRequest;
+  const userId = authRequest.auth.userId;
+
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+
+  try {
+    const { sessionId } = req.params;
+    // Get Pool ID
+    const { data: poolData, error: poolDataError } = await supabase
+      .from("draft_sessions")
+      .select("pool_id")
+      .eq("id", sessionId)
+      .single();
+
+    if (poolDataError)
+      return res.status(500).json({ error: "Failed to fetch draft session" });
+
+    if (!poolData?.pool_id)
+      return res
+        .status(404)
+        .json({ error: "Could not find the Pool ID for this draft" });
+
+    // Check if user is pool member
+    const { data: poolMember, error: poolMemberError } = await supabase
+      .from("user_pools")
+      .select("*")
+      .eq("pool_id", poolData.pool_id)
+      .eq("user_id", userId)
+      .single();
+
+    if (poolMemberError)
+      return res.status(500).json({ error: "failed to fetch pool member" });
+
+    if (!poolMember)
+      return res
+        .status(403)
+        .json({ error: "You're not authorized to access this draft" });
+  } catch (error) {
+    console.error("Error fetching draft session:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 export default router;
