@@ -1,7 +1,7 @@
-import { supabase } from "../db";
-import processData from "./dataProcessor";
-import { LeagueData, ProcessedTeamData } from "../types";
-import { nflTeams, nbaTeams, mlbTeams } from "../data/teamsCatalog";
+import { supabase } from '../db';
+import processData from './dataProcessor';
+import { LeagueData, ProcessedTeamData } from '../types';
+import { nflTeams, nbaTeams, mlbTeams } from '../data/teamsCatalog';
 
 export default async function getLeagueData(
   league: string,
@@ -9,7 +9,7 @@ export default async function getLeagueData(
   try {
     const { data: existingLeagueData, error: selectError } = await supabase
       .from(`${league.toLowerCase()}_data`)
-      .select("*");
+      .select('*');
 
     if (selectError) {
       console.warn(`Error fetching ${league}_data`, selectError.message);
@@ -20,12 +20,12 @@ export default async function getLeagueData(
     // If there is existing data check if it was updated today
     if (leagueDataRows.length > 0) {
       const lastUpdate = leagueDataRows[0].updated_at;
-      console.log("Last Update:", lastUpdate);
+      console.log('Last Update:', lastUpdate);
 
       let lastUpdatedMs: number | null = null;
-      if (typeof lastUpdate === "string") {
+      if (typeof lastUpdate === 'string') {
         // Normalize common DB timestamp format "YYYY-MM-DD HH:MM:SS" to ISO-like for parsing
-        const normalized = lastUpdate.replace(" ", "T");
+        const normalized = lastUpdate.replace(' ', 'T');
         const parsed = Date.parse(normalized);
         if (!Number.isNaN(parsed)) lastUpdatedMs = parsed;
       }
@@ -34,7 +34,7 @@ export default async function getLeagueData(
         const now = Date.now();
         const HOUR_MS = 60 * 60 * 1000;
         if (now - lastUpdatedMs < HOUR_MS) {
-          console.log("League data is fresh (<1 hour); serving from db");
+          console.log('League data is fresh (<1 hour); serving from db');
           return leagueDataRows;
         }
       }
@@ -62,8 +62,8 @@ export default async function getLeagueData(
     // Allow two ways to specify the API URL:
     // 1) Use a placeholder token {SEASON} in the env url to be replaced (preferred)
     // 2) If the URL contains a concrete Standings/<year>, replace the year with the computed seasonYear
-    if (apiUrl.includes("{SEASON}")) {
-      apiUrl = apiUrl.replace("{SEASON}", String(seasonYear));
+    if (apiUrl.includes('{SEASON}')) {
+      apiUrl = apiUrl.replace('{SEASON}', String(seasonYear));
     } else {
       apiUrl = apiUrl.replace(/(Standings\/)\d{4}/, `$1${seasonYear}`);
     }
@@ -76,14 +76,14 @@ export default async function getLeagueData(
     // If the external API returned success but no teams (preseason/offseason),
     // return our static catalog instead of writing empties to the DB.
     if (Array.isArray(newData) && newData.length === 0) {
-      const todayEmpty = new Date().toLocaleDateString("en-US");
+      const todayEmpty = new Date().toLocaleDateString('en-US');
       const catalogEmptyCase: ProcessedTeamData[] = (() => {
         switch (league.toLowerCase()) {
-          case "nfl":
+          case 'nfl':
             return nflTeams;
-          case "nba":
+          case 'nba':
             return nbaTeams;
-          case "mlb":
+          case 'mlb':
             return mlbTeams;
           default:
             return [];
@@ -112,7 +112,7 @@ export default async function getLeagueData(
     const { error: deleteError } = await supabase
       .from(`${league.toLowerCase()}_data`)
       .delete()
-      .neq("key", "");
+      .neq('key', '');
 
     if (deleteError) throw deleteError;
 
@@ -143,7 +143,7 @@ export default async function getLeagueData(
       }));
     }
 
-    const today = new Date().toLocaleDateString("en-US");
+    const today = new Date().toLocaleDateString('en-US');
     const leagueData = mapProcessTeamDatatoLeagueData(newData, today);
 
     console.log(`${league.toUpperCase()} data is updated and stored in db`);
@@ -154,15 +154,15 @@ export default async function getLeagueData(
 
     // Fallback: return a static, season-agnostic teams catalog.
     // This supports the Draft page when seasonal data is unavailable (e.g., preseason).
-    const today = new Date().toLocaleDateString("en-US");
+    const today = new Date().toLocaleDateString('en-US');
 
     const catalog: ProcessedTeamData[] = (() => {
       switch (league.toLowerCase()) {
-        case "nfl":
+        case 'nfl':
           return nflTeams;
-        case "nba":
+        case 'nba':
           return nbaTeams;
-        case "mlb":
+        case 'mlb':
           return mlbTeams;
         default:
           return [];

@@ -1,10 +1,10 @@
-import { Router } from "express";
-import { supabase } from "../db";
-import { PoolPlayersData } from "../types";
+import { Router } from 'express';
+import { supabase } from '../db';
+import { PoolPlayersData } from '../types';
 
 const router = Router();
 
-router.post("/", async (req, res) => {
+router.post('/', async (req, res) => {
   try {
     const { pool_id, pool_name, player_id, player_team_name } =
       req.body as PoolPlayersData;
@@ -13,11 +13,11 @@ router.post("/", async (req, res) => {
       return res
         .status(400)
         .send(
-          "Player id, player team name, pool id, and pool name are required",
+          'Player id, player team name, pool id, and pool name are required',
         );
     }
 
-    const { error } = await supabase.from("pool_players").insert({
+    const { error } = await supabase.from('pool_players').insert({
       pool_id,
       pool_name,
       player_id,
@@ -33,28 +33,28 @@ router.post("/", async (req, res) => {
       message: `Pool ${pool_name} player ${player_team_name} added successfully`,
     });
   } catch (error) {
-    console.log("Error adding pool and player to database: ", error);
-    console.log("Pool and player data that failed to add: ", req.body);
+    console.log('Error adding pool and player to database: ', error);
+    console.log('Pool and player data that failed to add: ', req.body);
 
     res
       .status(500)
-      .json({ error: "Failed to add pool and player to database" });
+      .json({ error: 'Failed to add pool and player to database' });
   }
 });
 
-router.get("/:poolId", async (req, res) => {
+router.get('/:poolId', async (req, res) => {
   try {
     const { poolId } = req.params;
 
     if (!poolId)
       return res
         .status(400)
-        .send("A Pool ID is required in order to get pool players");
+        .send('A Pool ID is required in order to get pool players');
 
     const { data: poolPlayers, error } = await supabase
-      .from("pool_players")
-      .select("*")
-      .eq("pool_id", poolId);
+      .from('pool_players')
+      .select('*')
+      .eq('pool_id', poolId);
 
     if (!poolPlayers || poolPlayers.length === 0)
       return res
@@ -63,8 +63,8 @@ router.get("/:poolId", async (req, res) => {
 
     res.status(200).json(poolPlayers);
   } catch (error) {
-    console.log("Error retrieving pool players from database: ", error);
-    res.status(500).json({ message: "Failed to retrieve pool players" });
+    console.log('Error retrieving pool players from database: ', error);
+    res.status(500).json({ message: 'Failed to retrieve pool players' });
   }
 });
 

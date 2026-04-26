@@ -1,5 +1,5 @@
-import "dotenv/config";
-import { createClient } from "@supabase/supabase-js";
+import 'dotenv/config';
+import { createClient } from '@supabase/supabase-js';
 
 // Vercel integration provides these automatically
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -8,7 +8,7 @@ const supabaseKey =
 
 if (!supabaseUrl || !supabaseKey) {
   throw new Error(
-    "Supabase credentials not found. Check your Vercel integration.",
+    'Supabase credentials not found. Check your Vercel integration.',
   );
 }
 

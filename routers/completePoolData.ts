@@ -1,8 +1,8 @@
-import { Router, Request, Response } from "express";
-import { supabase } from "../db";
-import getLeagueData from "../services/leagueDataService";
-import { FlatData, LeagueData, Team } from "../types";
-import { AuthenticatedRequest } from "../types/auth";
+import { Router, Request, Response } from 'express';
+import { supabase } from '../db';
+import getLeagueData from '../services/leagueDataService';
+import { FlatData, LeagueData, Team } from '../types';
+import { AuthenticatedRequest } from '../types/auth';
 
 interface PoolPlayer {
   id: string;
@@ -27,15 +27,15 @@ interface CompletePoolData {
 
 const router = Router();
 
-router.get("/:poolId", async (req: Request, res: Response) => {
+router.get('/:poolId', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
 
   if (!authReq.auth.userId) {
-    return res.status(401).json({ error: "Unauthorized" });
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 
   const { userId } = authReq.auth;
-  console.log("User ID:", userId);
+  console.log('User ID:', userId);
 
   try {
     const { poolId } = req.params;
@@ -43,12 +43,12 @@ router.get("/:poolId", async (req: Request, res: Response) => {
     if (!poolId) {
       return res
         .status(400)
-        .send("A Pool ID is required in order to get complete pool data");
+        .send('A Pool ID is required in order to get complete pool data');
     }
 
     // First check if the pool exists
     const { data: pool, error } = await supabase
-      .from("pools")
+      .from('pools')
       .select(
         `
 			*,
@@ -62,12 +62,12 @@ router.get("/:poolId", async (req: Request, res: Response) => {
 			)
 			`,
       )
-      .eq("id", poolId)
-      .eq("user_pools.user_id", userId)
+      .eq('id', poolId)
+      .eq('user_pools.user_id', userId)
       .single();
 
     if (error) {
-      if (error.code === "PGRST116")
+      if (error.code === 'PGRST116')
         return res
           .status(404)
           .json({ error: `Pool with id ${poolId} not found` });
@@ -77,9 +77,9 @@ router.get("/:poolId", async (req: Request, res: Response) => {
 
     // Fetch player_teams separately for this pool
     const { data: playerTeamsData, error: playerTeamsError } = await supabase
-      .from("player_teams")
-      .select("player_id, team_key")
-      .eq("pool_id", poolId);
+      .from('player_teams')
+      .select('player_id, team_key')
+      .eq('pool_id', poolId);
 
     if (playerTeamsError) throw playerTeamsError;
 
@@ -135,19 +135,19 @@ router.get("/:poolId", async (req: Request, res: Response) => {
 
     res.status(200).json(completePoolData);
   } catch (error) {
-    console.error("Error retrieving complete pool data from database:", error);
+    console.error('Error retrieving complete pool data from database:', error);
     res.status(500).json({
-      error: "Failed to retrieve complete pool data",
-      details: error instanceof Error ? error.message : "Unknown error",
+      error: 'Failed to retrieve complete pool data',
+      details: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
 
-router.post("/", async (req, res) => {
+router.post('/', async (req, res) => {
   const authReq = req as AuthenticatedRequest;
 
   if (!authReq.auth.userId) {
-    return res.status(401).json({ error: "Unauthorized" });
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 
   try {
@@ -161,12 +161,12 @@ router.post("/", async (req, res) => {
       !poolData.userId
     ) {
       return res.status(400).json({
-        error: "Pool id, name, league, players, and userId are required",
+        error: 'Pool id, name, league, players, and userId are required',
       });
     }
 
     // 1. Insert pool data
-    const { error: poolError } = await supabase.from("pools").insert({
+    const { error: poolError } = await supabase.from('pools').insert({
       id: poolData.id,
       name: poolData.name,
       league: poolData.league,
@@ -181,7 +181,7 @@ router.post("/", async (req, res) => {
     }));
 
     const { error: playersError } = await supabase
-      .from("players")
+      .from('players')
       .upsert(playersToInsert);
 
     if (playersError) throw playersError;
@@ -191,11 +191,11 @@ router.post("/", async (req, res) => {
       pool_id: poolData.id,
       pool_name: poolData.name,
       player_id: p.id,
-      player_team_name: p.teamName || "",
+      player_team_name: p.teamName || '',
     }));
 
     const { error: poolPlayersError } = await supabase
-      .from("pool_players")
+      .from('pool_players')
       .insert(poolPlayersToInsert);
 
     if (poolPlayersError) throw poolPlayersError;
@@ -210,37 +210,38 @@ router.post("/", async (req, res) => {
     );
 
     const { error: teamsError } = await supabase
-      .from("player_teams")
+      .from('player_teams')
       .insert(playerTeamsToInsert);
 
     if (teamsError) throw teamsError;
 
-    // 5. Insert user_pools relationship
-    const { error: userPoolError } = await supabase.from("user_pools").insert({
+    // 5. Insert user_pools relationship and make creator the admin
+    const { error: userPoolError } = await supabase.from('user_pools').insert({
       user_id: poolData.userId,
       pool_id: poolData.id,
+      role: 'admin',
     });
 
     if (userPoolError) throw userPoolError;
 
     res.status(201).json({
-      message: "Complete pool data stored successfully",
+      message: 'Complete pool data stored successfully',
       poolId: poolData.id,
     });
   } catch (error) {
-    console.error("Error storing complete pool data:", error);
+    console.error('Error storing complete pool data:', error);
     res.status(500).json({
-      error: "failed to store complete pool data",
-      details: error instanceof Error ? error.message : "Unknown error",
+      error: 'failed to store complete pool data',
+      details: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
 
-router.put("/:poolId", async (req: Request, res: Response) => {
+router.put('/:poolId', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
 
   if (!authReq.auth.userId)
-    return res.status(401).json({ error: "Unauthorized" });
+    return res.status(401).json({ error: 'Unauthorized' });
 
   const { poolId } = req.params;
   const poolData = req.body as CompletePoolData;
@@ -248,14 +249,14 @@ router.put("/:poolId", async (req: Request, res: Response) => {
   if (!poolData.players)
     return res
       .status(400)
-      .json({ error: "Players and teams are required to update the pool" });
+      .json({ error: 'Players and teams are required to update the pool' });
 
   try {
     // 1. Update Pool Name (if changed)
     const { error: poolError } = await supabase
-      .from("pools")
+      .from('pools')
       .update({ name: poolData.name })
-      .eq("id", poolId);
+      .eq('id', poolId);
     if (poolError) throw poolError;
 
     // 2. Upsert Players (Handles both new and updated names)
@@ -264,7 +265,7 @@ router.put("/:poolId", async (req: Request, res: Response) => {
       name: p.name,
     }));
     const { error: playersError } = await supabase
-      .from("players")
+      .from('players')
       .upsert(playersToUpsert);
     if (playersError) throw playersError;
 
@@ -273,18 +274,18 @@ router.put("/:poolId", async (req: Request, res: Response) => {
       pool_id: poolId,
       pool_name: poolData.name,
       player_id: p.id,
-      player_team_name: p.teamName || "",
+      player_team_name: p.teamName || '',
     }));
     const { error: ppError } = await supabase
-      .from("pool_players")
+      .from('pool_players')
       .upsert(poolPlayersToUpsert);
     if (ppError) throw ppError;
 
     // 4. Sync Player Teams (Delete existing for this pool, then re-insert)
     const { error: delError } = await supabase
-      .from("player_teams")
+      .from('player_teams')
       .delete()
-      .eq("pool_id", poolId);
+      .eq('pool_id', poolId);
     if (delError) throw delError;
 
     const playerTeamsToInsert = poolData.players.flatMap((p) =>
@@ -296,19 +297,19 @@ router.put("/:poolId", async (req: Request, res: Response) => {
     );
 
     const { error: teamsError } = await supabase
-      .from("player_teams")
+      .from('player_teams')
       .insert(playerTeamsToInsert);
     if (teamsError) throw teamsError;
 
     res.status(200).json({
-      message: "Complete pool data updated successfully",
+      message: 'Complete pool data updated successfully',
       poolId: poolId,
     });
   } catch (error) {
-    console.error("Error updating pool data: ", error);
+    console.error('Error updating pool data: ', error);
     res.status(500).json({
-      error: "Failed to update complete pool data",
-      details: error instanceof Error ? error.message : "Unknown error",
+      error: 'Failed to update complete pool data',
+      details: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
