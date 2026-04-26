@@ -1,20 +1,20 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response } from 'express';
 import {
   AuthenticatedRequest,
   StartDraftRequest,
   InitDraftRequest,
   DraftPick,
-} from "../types/index";
-import { supabase } from "../db";
-import { shuffle } from "../services/draftServices";
+} from '../types/index';
+import { supabase } from '../db';
+import { shuffle } from '../services/draftServices';
 
 const router = Router();
 
-router.post("/init", async (req: Request, res: Response) => {
+router.post('/init', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
 
   if (!authReq.auth.userId) {
-    return res.status(401).json({ error: "Unauthorized" });
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 
   const { poolId } = req.body as InitDraftRequest;
@@ -22,39 +22,39 @@ router.post("/init", async (req: Request, res: Response) => {
   if (!poolId) {
     return res
       .status(400)
-      .json({ error: "poolId is required to initialize the draft" });
+      .json({ error: 'poolId is required to initialize the draft' });
   }
 
   const { data: existing } = await supabase
-    .from("draft_sessions")
-    .select("id")
-    .eq("pool_id", poolId)
-    .in("status", ["pre_draft", "drafting"])
+    .from('draft_sessions')
+    .select('id')
+    .eq('pool_id', poolId)
+    .in('status', ['pre_draft', 'drafting'])
     .single();
 
   if (existing) {
     return res
       .status(409)
-      .json({ message: "Draft already in progress for this pool" });
+      .json({ message: 'Draft already in progress for this pool' });
   }
 
   // Fetch pool members
   const { data: players, error: fetchPlayersError } = await supabase
-    .from("pool_players")
-    .select("*")
-    .eq("pool_id", poolId);
+    .from('pool_players')
+    .select('*')
+    .eq('pool_id', poolId);
 
   if (fetchPlayersError) {
     console.error(
-      "Supabase fetch error:",
+      'Supabase fetch error:',
       fetchPlayersError.message,
       fetchPlayersError.details,
     );
-    return res.status(500).json({ error: "Failed to fetch pool players" });
+    return res.status(500).json({ error: 'Failed to fetch pool players' });
   }
 
   if (!players || players.length === 0) {
-    return res.status(404).json({ error: "No players found for this pool" });
+    return res.status(404).json({ error: 'No players found for this pool' });
   }
 
   // Shuffle the draft order
@@ -62,35 +62,35 @@ router.post("/init", async (req: Request, res: Response) => {
 
   // Create a draft_sessions record
   const { data: draftSession, error: createDraftError } = await supabase
-    .from("draft_sessions")
+    .from('draft_sessions')
     .insert({
       pool_id: poolId,
-      status: "pre_draft",
+      status: 'pre_draft',
       pick_order: shuffledPlayers.map((p) => p.player_id),
       current_pick_index: 0,
     })
-    .select("*")
+    .select('*')
     .single();
 
   if (createDraftError) {
     console.error(
-      "Supabase insert error:",
+      'Supabase insert error:',
       createDraftError.message,
       createDraftError.details,
     );
-    return res.status(500).json({ error: "Failed to create draft session" });
+    return res.status(500).json({ error: 'Failed to create draft session' });
   }
 
   // Return draft_session
-  console.log("Draft session created:", draftSession);
+  console.log('Draft session created:', draftSession);
   res.status(200).json({ draftSession });
 });
 
-router.post("/start", async (req: Request, res: Response) => {
+router.post('/start', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
   const userId = authReq.auth.userId;
 
-  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
     const { sessionId } = req.body as StartDraftRequest;
@@ -98,47 +98,47 @@ router.post("/start", async (req: Request, res: Response) => {
     if (!sessionId)
       return res
         .status(400)
-        .json({ error: "sessionId is required to begin the draft" });
+        .json({ error: 'sessionId is required to begin the draft' });
 
     // Fetch session to get pool_id and status
     const { data: session, error: sessionError } = await supabase
-      .from("draft_sessions")
-      .select("pool_id, status")
-      .eq("id", sessionId)
+      .from('draft_sessions')
+      .select('pool_id, status')
+      .eq('id', sessionId)
       .single();
 
     if (sessionError) {
-      if (sessionError.code === "PGRST116") {
-        return res.status(404).json({ error: "Draft session not found" });
+      if (sessionError.code === 'PGRST116') {
+        return res.status(404).json({ error: 'Draft session not found' });
       }
       throw sessionError;
     }
 
     // Prevent started or completed drafts from being re-started
-    if (session.status !== "pre_draft")
+    if (session.status !== 'pre_draft')
       return res.status(400).json({
-        error: "Draft cannot be started (already started or completed)",
+        error: 'Draft cannot be started (already started or completed)',
       });
 
     // Validate the requester is the pool admin
     const { data: poolAdmin, error: poolAdminError } = await supabase
-      .from("user_pools")
-      .select("user_id")
-      .eq("pool_id", session.pool_id)
-      .eq("user_id", userId)
-      .eq("role", "admin")
+      .from('user_pools')
+      .select('user_id')
+      .eq('pool_id', session.pool_id)
+      .eq('user_id', userId)
+      .eq('role', 'admin')
       .single();
 
     if (poolAdminError || !poolAdmin)
       return res
         .status(403)
-        .json({ error: "Only the admin can start the draft" });
+        .json({ error: 'Only the admin can start the draft' });
 
     // Update status to drafting and set started_at
     const { data: updatedSession, error: updatedSessionError } = await supabase
-      .from("draft_sessions")
-      .update({ status: "drafting", started_at: new Date().toISOString() })
-      .eq("id", sessionId)
+      .from('draft_sessions')
+      .update({ status: 'drafting', started_at: new Date().toISOString() })
+      .eq('id', sessionId)
       .select()
       .single();
 
@@ -147,17 +147,17 @@ router.post("/start", async (req: Request, res: Response) => {
     // Return updated session
     res.status(200).json({ draftSession: updatedSession });
   } catch (error) {
-    console.error("Error starting draft:", error);
-    res.status(500).json({ error: "Failed to start the draft" });
+    console.error('Error starting draft:', error);
+    res.status(500).json({ error: 'Failed to start the draft' });
   }
 });
 
-router.post("/pick", async (req: Request, res: Response) => {
+router.post('/pick', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
   const userId = authReq.auth.userId;
 
   if (!userId) {
-    return res.status(401).json({ error: "Unauthorized" });
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 
   try {
@@ -165,22 +165,22 @@ router.post("/pick", async (req: Request, res: Response) => {
 
     if (!sessionId || !teamKey) {
       return res.status(400).json({
-        error: "Session ID and Team Key are required to process pick",
+        error: 'Session ID and Team Key are required to process pick',
       });
     }
 
     const { data: draftSession, error: errorFetchingDraft } = await supabase
-      .from("draft_sessions")
-      .select("*")
-      .eq("id", sessionId)
+      .from('draft_sessions')
+      .select('*')
+      .eq('id', sessionId)
       .single();
 
     if (errorFetchingDraft) {
       console.error(
-        "Supabase error fetching draft session:",
+        'Supabase error fetching draft session:',
         errorFetchingDraft,
       );
-      return res.status(404).json({ error: "Could not find a draft session" });
+      return res.status(404).json({ error: 'Could not find a draft session' });
     }
 
     const {
@@ -189,15 +189,15 @@ router.post("/pick", async (req: Request, res: Response) => {
       status,
     } = draftSession;
 
-    if (status !== "drafting")
-      return res.status(400).json({ error: "Draft is not currently active" });
+    if (status !== 'drafting')
+      return res.status(400).json({ error: 'Draft is not currently active' });
 
     // Look up player for this Clerk user
     const { data: poolPlayer, error: getPoolPlayerError } = await supabase
-      .from("pool_players")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("pool_id", draftSession.pool_id)
+      .from('pool_players')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('pool_id', draftSession.pool_id)
       .single();
 
     if (getPoolPlayerError) throw getPoolPlayerError;
@@ -208,19 +208,19 @@ router.post("/pick", async (req: Request, res: Response) => {
 
     // Validate team isn't already picked
     const { data: existingPick } = await supabase
-      .from("draft_picks")
-      .select("id")
-      .eq("session_id", sessionId)
-      .eq("team_key", teamKey)
+      .from('draft_picks')
+      .select('id')
+      .eq('session_id', sessionId)
+      .eq('team_key', teamKey)
       .maybeSingle();
 
     if (existingPick)
       return res
         .status(409)
-        .json({ error: "This team has already been picked" });
+        .json({ error: 'This team has already been picked' });
 
     // Save pick to draft_picks
-    const { error: savePickError } = await supabase.from("draft_picks").insert({
+    const { error: savePickError } = await supabase.from('draft_picks').insert({
       session_id: sessionId,
       player_id: poolPlayer.player_id,
       team_key: teamKey,
@@ -234,12 +234,12 @@ router.post("/pick", async (req: Request, res: Response) => {
     const isComplete = newIndex >= pickOrder.length;
 
     const { data: updatedDraftSession, error: updatePickError } = await supabase
-      .from("draft_sessions")
+      .from('draft_sessions')
       .update({
         current_pick_index: newIndex,
-        status: isComplete ? "completed" : "drafting",
+        status: isComplete ? 'completed' : 'drafting',
       })
-      .eq("id", sessionId)
+      .eq('id', sessionId)
       .select()
       .single();
 
@@ -248,9 +248,9 @@ router.post("/pick", async (req: Request, res: Response) => {
     // If draft is complete, persist all picks to player_teams
     if (isComplete) {
       const { data: allPicks, error: fetchPicksError } = await supabase
-        .from("draft_picks")
-        .select("player_id, team_key")
-        .eq("session_id", sessionId);
+        .from('draft_picks')
+        .select('player_id, team_key')
+        .eq('session_id', sessionId);
 
       if (fetchPicksError) throw fetchPicksError;
 
@@ -261,7 +261,7 @@ router.post("/pick", async (req: Request, res: Response) => {
       }));
 
       const { error: insertTeamsError } = await supabase
-        .from("player_teams")
+        .from('player_teams')
         .insert(playerTeamsToInsert);
 
       if (insertTeamsError) throw insertTeamsError;
@@ -269,7 +269,7 @@ router.post("/pick", async (req: Request, res: Response) => {
 
     // Return updated state
     res.status(200).json({
-      message: "Pick saved successfully",
+      message: 'Pick saved successfully',
       pick: {
         player_id: poolPlayer.player_id,
         team_key: teamKey,
@@ -278,44 +278,44 @@ router.post("/pick", async (req: Request, res: Response) => {
       updatedDraft: updatedDraftSession,
     });
   } catch (error) {
-    console.error("Error processing pick:", error);
-    res.status(500).json({ error: "Failed to process pick" });
+    console.error('Error processing pick:', error);
+    res.status(500).json({ error: 'Failed to process pick' });
   }
 });
 
-router.get("/session/:sessionId", async (req: Request, res: Response) => {
+router.get('/session/:sessionId', async (req: Request, res: Response) => {
   const authRequest = req as AuthenticatedRequest;
   const userId = authRequest.auth.userId;
 
-  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
     const { sessionId } = req.params;
 
     const { data: poolData, error: poolDataError } = await supabase
-      .from("draft_sessions")
-      .select("*")
-      .eq("id", sessionId)
+      .from('draft_sessions')
+      .select('*')
+      .eq('id', sessionId)
       .single();
 
     if (poolDataError)
-      return res.status(500).json({ error: "Failed to fetch draft session" });
+      return res.status(500).json({ error: 'Failed to fetch draft session' });
 
     if (!poolData?.pool_id)
       return res
         .status(404)
-        .json({ error: "Could not find the Pool ID for this draft" });
+        .json({ error: 'Could not find the Pool ID for this draft' });
 
     // Check if user is a pool member
     const { data: poolMember, error: poolMemberError } = await supabase
-      .from("user_pools")
-      .select("*")
-      .eq("pool_id", poolData.pool_id)
-      .eq("user_id", userId)
+      .from('user_pools')
+      .select('*')
+      .eq('pool_id', poolData.pool_id)
+      .eq('user_id', userId)
       .single();
 
     if (poolMemberError)
-      return res.status(500).json({ error: "failed to fetch pool member" });
+      return res.status(500).json({ error: 'failed to fetch pool member' });
 
     if (!poolMember)
       return res
@@ -324,8 +324,8 @@ router.get("/session/:sessionId", async (req: Request, res: Response) => {
 
     res.status(200).json({ data: poolData });
   } catch (error) {
-    console.error("Error fetching draft session:", error);
-    return res.status(500).json({ error: "Internal server error" });
+    console.error('Error fetching draft session:', error);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 });
 

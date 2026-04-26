@@ -1,4 +1,4 @@
-export type draft_status = "pre_draft" | "drafting" | "completed";
+export type draft_status = 'pre_draft' | 'drafting' | 'completed';
 
 export interface DraftSession {
   id: string;
