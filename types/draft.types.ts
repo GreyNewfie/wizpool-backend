@@ -28,4 +28,8 @@ export interface StartDraftRequest {
 
 export interface InitDraftRequest {
   poolId: string;
+  settings: {
+    timePerPick: number;
+    teamsPerPlayer: number;
+  };
 }

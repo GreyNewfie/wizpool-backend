@@ -17,7 +17,7 @@ router.post('/init', async (req: Request, res: Response) => {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
-  const { poolId } = req.body as InitDraftRequest;
+  const { poolId, settings } = req.body as InitDraftRequest;
 
   if (!poolId) {
     return res
@@ -38,35 +38,14 @@ router.post('/init', async (req: Request, res: Response) => {
       .json({ message: 'Draft already in progress for this pool' });
   }
 
-  // Fetch pool members
-  const { data: players, error: fetchPlayersError } = await supabase
-    .from('pool_players')
-    .select('*')
-    .eq('pool_id', poolId);
-
-  if (fetchPlayersError) {
-    console.error(
-      'Supabase fetch error:',
-      fetchPlayersError.message,
-      fetchPlayersError.details,
-    );
-    return res.status(500).json({ error: 'Failed to fetch pool players' });
-  }
-
-  if (!players || players.length === 0) {
-    return res.status(404).json({ error: 'No players found for this pool' });
-  }
-
-  // Shuffle the draft order
-  const shuffledPlayers = shuffle(players);
-
   // Create a draft_sessions record
   const { data: draftSession, error: createDraftError } = await supabase
     .from('draft_sessions')
     .insert({
       pool_id: poolId,
       status: 'pre_draft',
-      pick_order: shuffledPlayers.map((p) => p.player_id),
+      settings: settings,
+      pick_order: [],
       current_pick_index: 0,
     })
     .select('*')
@@ -134,10 +113,37 @@ router.post('/start', async (req: Request, res: Response) => {
         .status(403)
         .json({ error: 'Only the admin can start the draft' });
 
+    // Fetch pool members
+    const { data: players, error: fetchPlayersError } = await supabase
+      .from('pool_players')
+      .select('*')
+      .eq('pool_id', session.pool_id);
+
+    if (fetchPlayersError) {
+      console.error(
+        'Supabase fetch error:',
+        fetchPlayersError.message,
+        fetchPlayersError.details,
+      );
+      return res.status(500).json({ error: 'Failed to fetch pool players' });
+    }
+
+    if (!players || players.length === 0) {
+      return res.status(404).json({ error: 'No players found for this pool' });
+    }
+
+    // Shuffle the draft order
+    const shuffledPlayers = shuffle(players);
+    const pickOrder = shuffledPlayers.map((p) => p.player_id);
+
     // Update status to drafting and set started_at
     const { data: updatedSession, error: updatedSessionError } = await supabase
       .from('draft_sessions')
-      .update({ status: 'drafting', started_at: new Date().toISOString() })
+      .update({
+        status: 'drafting',
+        started_at: new Date().toISOString(),
+        pick_order: pickOrder,
+      })
       .eq('id', sessionId)
       .select()
       .single();
