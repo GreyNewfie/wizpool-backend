@@ -1,0 +1,133 @@
+import { supabase } from '../db';
+import { createClerkClient } from '@clerk/backend';
+import { Pingram } from 'pingram';
+
+const clerkClient = createClerkClient({
+  secretKey: process.env.CLERK_SECRET_KEY,
+});
+
+if (!process.env.PINGRAM_API_KEY)
+  throw new Error('Missing PINGRAM_API_KEY environment variable');
+
+const pingram = new Pingram({
+  apiKey: process.env.PINGRAM_API_KEY,
+});
+
+export default async function processInvitation(
+  poolId: string,
+  inviterId: string,
+  playerId: string,
+  email: string,
+) {
+  // Step 1: Check if the email belongs to an existing Clerk user
+  let inviteeId: string | null = null;
+  try {
+    const users = await clerkClient.users.getUserList({
+      emailAddress: [email],
+    });
+
+    if (users.data.length > 0) inviteeId = users.data[0].id;
+  } catch (error) {
+    console.error(
+      'Error checking if invitee is an existing Clerk user:',
+      error,
+    );
+  }
+
+  // Step 2: Check if invitation already exists
+  const { data: existingInvite } = await supabase
+    .from('pool_invitations')
+    .select('*')
+    .eq('pool_id', poolId)
+    .eq('invitee_email', email)
+    .eq('status', 'pending')
+    .maybeSingle();
+
+  if (existingInvite)
+    return {
+      success: false,
+      email,
+      error: 'Already invited',
+      code: 'ALREADY_EXISTS',
+    };
+
+  // Step 3: Create the invitation in Supabase to generate invitationId
+  const { data: invitation, error: inviteError } = await supabase
+    .from('pool_invitations')
+    .insert({
+      pool_id: poolId,
+      inviter_id: inviterId,
+      invitee_email: email,
+      invitee_id: inviteeId,
+      player_id: playerId,
+      status: 'pending',
+    })
+    .select()
+    .single();
+
+  if (inviteError || !invitation)
+    throw new Error('Failed to create invitation');
+
+  const invitationId = invitation.id;
+
+  if (!inviteeId) {
+    // Step 4: For new users, send Clerk invitation
+    try {
+      await clerkClient.invitations.createInvitation({
+        emailAddress: email,
+        redirectUrl: 'https://wizpool-app.vercel.app/accept-invite',
+        publicMetadata: {
+          poolId: poolId,
+          invitationId: invitationId,
+        },
+      });
+
+      return {
+        success: true,
+        email,
+        inviteeId,
+        invitationId,
+      };
+    } catch (error) {
+      await supabase.from('pool_invitations').delete().eq('id', invitationId);
+      return { success: false, email, error: 'Failed to send invite email.' };
+    }
+  } else {
+    // Step 5: For existing users, send the invitation through Pingram
+    try {
+      const { data: pool } = await supabase
+        .from('pools')
+        .select('name')
+        .eq('id', poolId)
+        .single();
+
+      const response = await pingram.send({
+        type: 'pool_invite',
+        to: {
+          email: email,
+        },
+        parameters: {
+          poolName: pool?.name || 'a new pool',
+          poolId,
+        },
+      });
+
+      if (!response.trackingId)
+        return {
+          success: false,
+          email,
+          error: 'Failed to send invite email',
+        };
+
+      return {
+        success: true,
+        email,
+        inviteeId,
+        invitationId,
+      };
+    } catch (error) {
+      await supabase.from('pool_invitations').delete().eq('id', invitationId);
+      return { success: false, email, error: 'Failed to send invite email' };
+    }
+  }
+}
