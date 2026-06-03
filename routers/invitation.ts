@@ -34,7 +34,7 @@ router.post('/:poolId', async (req: Request, res: Response) => {
 
     if (poolError || !pool)
       return res
-        .status(404)
+        .status(403)
         .json({ error: 'Pool not found or you are not the owner.' });
 
     // Step 2: Process the invitation
@@ -86,7 +86,7 @@ router.post('/:poolId/bulk', async (req: Request, res: Response) => {
 
     if (!pool || poolError)
       return res
-        .status(404)
+        .status(403)
         .json({ error: 'No pool was found or you are not the owner' });
 
     // Step 2: Process invitations
