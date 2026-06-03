@@ -29,6 +29,7 @@ router.post('/:poolId', async (req: Request, res: Response) => {
       .select('*')
       .eq('pool_id', poolId)
       .eq('user_id', requestorId)
+      .eq('role', 'admin')
       .single();
 
     if (poolError || !pool)
@@ -69,6 +70,60 @@ router.post('/:poolId/bulk', async (req: Request, res: Response) => {
   const userId = authRequest.auth.userId;
 
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { poolId } = req.params;
+    const { invitations } = req.body;
+
+    // Step 1: Verify the user is pool owner
+    const { data: pool, error: poolError } = await supabase
+      .from('user_pools')
+      .select('*')
+      .eq('pool_id', poolId)
+      .eq('user_id', userId)
+      .eq('role', 'admin')
+      .single();
+
+    if (!pool || poolError)
+      return res
+        .status(404)
+        .json({ error: 'No pool was found or you are not the owner' });
+
+    // Step 2: Process invitations
+    if (!Array.isArray(invitations) || invitations.length === 0)
+      return res
+        .status(400)
+        .json({ error: 'invitations must be a non-empty array' });
+
+    if (invitations.some((i) => !i.email || !i.playerId)) {
+      return res
+        .status(400)
+        .json({ error: 'Each invitation must have an email and playerId' });
+    }
+
+    const results = await Promise.all(
+      invitations.map(async (invite) => {
+        try {
+          return await processInvitation(
+            poolId,
+            userId,
+            invite.playerId,
+            invite.email,
+          );
+        } catch (error) {
+          return {
+            success: false,
+            email: invite.email,
+            error: 'Unexpected error',
+          };
+        }
+      }),
+    );
+    res.status(200).json({ message: 'Bulk invitations processed', results });
+  } catch (error) {
+    console.error('Error in bulk invitation:', error);
+    res.status(500).json({ error: 'Failed to process bulk invitations' });
+  }
 });
 
 router.put('/:poolId/accept', async (req: Request, res: Response) => {
