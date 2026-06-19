@@ -1,14 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { supabase } from '../db';
 import getLeagueData from '../services/leagueDataService';
-import { FlatData, LeagueData, Team } from '../types';
 import { AuthenticatedRequest } from '../types/auth';
-
-interface PoolPlayer {
-  id: string;
-  teamName: string;
-  teams: any[];
-}
 
 interface CompletePoolData {
   id: string;
@@ -52,7 +45,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       .select(
         `
 			*,
-			user_pools!inner(user_id),
+			user_pools!inner(user_id, role),
 			pool_players (
 				player_id,
 				player_team_name,
