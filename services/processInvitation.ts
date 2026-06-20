@@ -70,8 +70,32 @@ export default async function processInvitation(
 
   const invitationId = invitation.id;
 
+  // Step 4: Add invited players to the pool
+  const { data: pool } = await supabase
+    .from('pools')
+    .select('name')
+    .eq('id', poolId)
+    .single();
+
+  const { error: poolPlayerError } = await supabase
+    .from('pool_players')
+    .insert({
+      pool_id: poolId,
+      pool_name: pool?.name || '',
+      player_id: playerId,
+      player_team_name: '',
+    });
+
+  if (poolPlayerError) {
+    console.error(
+      'Error adding invited player to pool_players:',
+      poolPlayerError,
+    );
+    throw new Error('Failed to add player to pool');
+  }
+
   if (!inviteeId) {
-    // Step 4: For new users, send Clerk invitation
+    // Step 5: For new users, send Clerk invitation
     try {
       await clerkClient.invitations.createInvitation({
         emailAddress: email,
@@ -95,12 +119,6 @@ export default async function processInvitation(
   } else {
     // Step 5: For existing users, send the invitation through Pingram
     try {
-      const { data: pool } = await supabase
-        .from('pools')
-        .select('name')
-        .eq('id', poolId)
-        .single();
-
       const response = await pingram.send({
         type: 'pool_invite',
         to: {
