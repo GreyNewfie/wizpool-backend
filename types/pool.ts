@@ -29,6 +29,7 @@ export interface Player {
   id: string;
   name: string;
   teamName: string;
+  inviteStatus?: 'pending' | 'accepted';
   teams: Team[];
   totalWins: number;
   totalLosses: number;
@@ -41,6 +42,11 @@ export interface CompletePoolData {
   league: string;
   dateUpdated: string;
   dateCreated: string;
+  userRole?: 'admin' | 'member';
+  draftSession?: {
+    id: string;
+    status: string;
+  } | null;
   players: Player[];
   userId: string;
 }

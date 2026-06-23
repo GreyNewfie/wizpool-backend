@@ -1,14 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { supabase } from '../db';
 import getLeagueData from '../services/leagueDataService';
-import { FlatData, LeagueData, Team } from '../types';
 import { AuthenticatedRequest } from '../types/auth';
-
-interface PoolPlayer {
-  id: string;
-  teamName: string;
-  teams: any[];
-}
 
 interface CompletePoolData {
   id: string;
@@ -52,7 +45,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       .select(
         `
 			*,
-			user_pools!inner(user_id),
+			user_pools!inner(user_id, role),
 			pool_players (
 				player_id,
 				player_team_name,
@@ -92,6 +85,27 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       playerTeamsMap[pt.player_id].push(pt.team_key);
     }
 
+    const { data: invitations, error: invitationsError } = await supabase
+      .from('pool_invitations')
+      .select('player_id, status')
+      .eq('pool_id', poolId);
+
+    if (invitationsError) throw invitationsError;
+
+    const invitationsMap: Record<string, string> = {};
+    invitations?.forEach((invite) => {
+      invitationsMap[invite.player_id] = invite.status;
+    });
+
+    const { data: draftSession, error: draftError } = await supabase
+      .from('draft_sessions')
+      .select('*')
+      .eq('pool_id', poolId)
+      .in('status', ['pre_draft', 'drafting'])
+      .maybeSingle();
+
+    if (draftError) console.error('Error fetching draft session:', draftError);
+
     const leagueData = await getLeagueData(String(pool.league));
 
     const playersWithStats = pool.pool_players.map((pp: any) => {
@@ -117,6 +131,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
         id: pp.player_id,
         name: pp.players.name,
         teamName: pp.player_team_name,
+        inviteStatus: invitationsMap[pp.player_id] || 'accepted',
         teams: playerTeams,
         totalWins,
         totalLosses,
@@ -131,6 +146,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       dateCreated: pool.created_at,
       players: playersWithStats,
       userId: userId,
+      draftSession: draftSession || null,
     };
 
     res.status(200).json(completePoolData);
