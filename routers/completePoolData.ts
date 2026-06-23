@@ -2,21 +2,7 @@ import { Router, Request, Response } from 'express';
 import { supabase } from '../db';
 import getLeagueData from '../services/leagueDataService';
 import { AuthenticatedRequest } from '../types/auth';
-
-interface CompletePoolData {
-  id: string;
-  name: string;
-  league: string;
-  dateUpdated: string;
-  dateCreated: string;
-  players: {
-    id: string;
-    name: string;
-    teamName?: string;
-    teams: { key: string }[];
-  }[];
-  userId: string;
-}
+import { CompletePoolData } from '../types/pool';
 
 const router = Router();
 
@@ -138,7 +124,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       };
     });
 
-    const completePoolData = {
+    const completePoolData: CompletePoolData = {
       id: pool.id,
       name: pool.name,
       league: pool.league,
@@ -146,6 +132,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       dateCreated: pool.created_at,
       players: playersWithStats,
       userId: userId,
+      userRole: pool.user_pools[0]?.role,
       draftSession: draftSession || null,
     };
 
