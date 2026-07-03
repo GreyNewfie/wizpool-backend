@@ -79,7 +79,7 @@ export default async function processInvitation(
 
   const { error: poolPlayerError } = await supabase
     .from('pool_players')
-    .insert({
+    .upsert({
       pool_id: poolId,
       pool_name: pool?.name || '',
       player_id: playerId,
@@ -97,14 +97,18 @@ export default async function processInvitation(
   if (!inviteeId) {
     // Step 5: For new users, send Clerk invitation
     try {
-      await clerkClient.invitations.createInvitation({
-        emailAddress: email,
-        redirectUrl: 'https://wizpool-app.vercel.app/accept-invite',
-        publicMetadata: {
-          poolId: poolId,
-          invitationId: invitationId,
+      const invitationResponse = await clerkClient.invitations.createInvitation(
+        {
+          emailAddress: email,
+          redirectUrl: 'https://wizpool-app.vercel.app/accept-invite',
+          publicMetadata: {
+            poolId: poolId,
+            invitationId: invitationId,
+          },
         },
-      });
+      );
+
+      console.log('Clerk Invitation Created:', invitationResponse);
 
       return {
         success: true,
