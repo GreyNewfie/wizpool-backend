@@ -11,6 +11,8 @@ export interface DraftSession {
   };
   created_at: string;
   started_at: string;
+  pick_sequence: string;
+  expires_at: string;
 }
 
 export interface DraftPick {
@@ -31,5 +33,7 @@ export interface InitDraftRequest {
   settings: {
     timePerPick: number;
     teamsPerPlayer: number;
+    pick_sequence: string;
+    expires_at: string;
   };
 }
