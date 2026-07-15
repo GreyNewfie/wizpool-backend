@@ -8,3 +8,17 @@ export function shuffle<T>(array: T[]): T[] {
   }
   return array;
 }
+
+export function generateSnakeOrder<T>(players: T[], rounds: number): T[] {
+  const pickOrder: T[] = [];
+
+  for (let round = 0; round < rounds; round++) {
+    if (round % 2 === 0) {
+      pickOrder.push(...players);
+    } else {
+      pickOrder.push(...[...players].reverse());
+    }
+  }
+
+  return pickOrder;
+}
