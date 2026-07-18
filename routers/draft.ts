@@ -261,12 +261,16 @@ router.post('/pick', async (req: Request, res: Response) => {
     // Increment pick count, and check if draft is complete
     const newIndex = currentPickIndex + 1;
     const isComplete = newIndex >= pickOrder.length;
+    const secondsPerPick = draftSession.settings?.timePerPick || 30;
+    const nextExpiresAt = new Date();
+    nextExpiresAt.setSeconds(nextExpiresAt.getSeconds() + secondsPerPick);
 
     const { data: updatedDraftSession, error: updatePickError } = await supabase
       .from('draft_sessions')
       .update({
         current_pick_index: newIndex,
         status: isComplete ? 'completed' : 'drafting',
+        expires_at: isComplete ? null : nextExpiresAt.toISOString(),
       })
       .eq('id', sessionId)
       .select()
