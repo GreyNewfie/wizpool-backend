@@ -26,6 +26,7 @@ export interface DraftPick {
 
 export interface StartDraftRequest {
   sessionId: string;
+  playerOrder?: string[];
 }
 
 export interface InitDraftRequest {

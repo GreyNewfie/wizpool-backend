@@ -6,7 +6,11 @@ import {
   DraftPick,
 } from '../types/index';
 import { supabase } from '../db';
-import { shuffle } from '../services/draftServices';
+import {
+  shuffle,
+  generateSnakeOrder,
+  generateWeightedOrder,
+} from '../services/draftServices';
 
 const router = Router();
 
@@ -45,6 +49,7 @@ router.post('/init', async (req: Request, res: Response) => {
       pool_id: poolId,
       status: 'pre_draft',
       settings: settings,
+      pick_sequence: settings.pickSequence,
       pick_order: [],
       current_pick_index: 0,
     })
@@ -72,7 +77,7 @@ router.post('/start', async (req: Request, res: Response) => {
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
-    const { sessionId } = req.body as StartDraftRequest;
+    const { sessionId, playerOrder } = req.body as StartDraftRequest;
 
     if (!sessionId)
       return res
@@ -82,7 +87,7 @@ router.post('/start', async (req: Request, res: Response) => {
     // Fetch session to get pool_id and status
     const { data: session, error: sessionError } = await supabase
       .from('draft_sessions')
-      .select('pool_id, status')
+      .select('*')
       .eq('id', sessionId)
       .single();
 
@@ -132,9 +137,26 @@ router.post('/start', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'No players found for this pool' });
     }
 
-    // Shuffle the draft order
-    const shuffledPlayers = shuffle(players);
-    const pickOrder = shuffledPlayers.map((p) => p.player_id);
+    let basePlayerIds: string[];
+
+    if (playerOrder && playerOrder.length > 0) {
+      basePlayerIds = playerOrder;
+    } else {
+      const shuffledPlayers = shuffle(players);
+      basePlayerIds = shuffledPlayers.map((p) => p.player_id);
+    }
+
+    let fullPickOrder: string[] = [];
+    if (session.pick_sequence === 'weighted') {
+      fullPickOrder = generateWeightedOrder(basePlayerIds);
+    } else {
+      const rounds = session.settings?.teamsPerPlayer || 3;
+      fullPickOrder = generateSnakeOrder(basePlayerIds, rounds);
+    }
+
+    const secondsPerPick = session.settings?.timePerPick || 30;
+    const expiresAt = new Date();
+    expiresAt.setSeconds(expiresAt.getSeconds() + secondsPerPick);
 
     // Update status to drafting and set started_at
     const { data: updatedSession, error: updatedSessionError } = await supabase
@@ -142,7 +164,8 @@ router.post('/start', async (req: Request, res: Response) => {
       .update({
         status: 'drafting',
         started_at: new Date().toISOString(),
-        pick_order: pickOrder,
+        pick_order: fullPickOrder,
+        expires_at: expiresAt.toISOString(),
       })
       .eq('id', sessionId)
       .select()
