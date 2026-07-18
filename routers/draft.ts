@@ -36,7 +36,7 @@ async function executePick(
   const newIndex = currentPickIndex + 1;
   const isComplete = newIndex >= pickOrder.length;
 
-  const secondsPerPick = settings?.timePerPick || 30;
+  const secondsPerPick = settings?.timePerPick || 60;
   const nextExpiresAt = new Date();
   nextExpiresAt.setSeconds(nextExpiresAt.getSeconds() + secondsPerPick);
 
@@ -225,7 +225,7 @@ router.post('/start', async (req: Request, res: Response) => {
       fullPickOrder = generateSnakeOrder(basePlayerIds, rounds);
     }
 
-    const secondsPerPick = session.settings?.timePerPick || 30;
+    const secondsPerPick = session.settings?.timePerPick || 60;
     const expiresAt = new Date();
     expiresAt.setSeconds(expiresAt.getSeconds() + secondsPerPick);
 
