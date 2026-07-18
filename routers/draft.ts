@@ -6,9 +6,84 @@ import {
   DraftPick,
 } from '../types/index';
 import { supabase } from '../db';
-import { shuffle } from '../services/draftServices';
+import {
+  shuffle,
+  generateSnakeOrder,
+  generateWeightedOrder,
+} from '../services/draftServices';
+import getLeagueData from '../services/leagueDataService';
 
 const router = Router();
+
+async function executePick(
+  sessionId: string,
+  playerId: string,
+  teamKey: string,
+  currentPickIndex: number,
+  pickOrder: string[],
+  poolId: string,
+  settings: any,
+) {
+  const { error: savePickError } = await supabase.from('draft_picks').insert({
+    session_id: sessionId,
+    player_id: playerId,
+    team_key: teamKey,
+    pick_number: currentPickIndex,
+  });
+
+  if (savePickError) throw savePickError;
+
+  const newIndex = currentPickIndex + 1;
+  const isComplete = newIndex >= pickOrder.length;
+
+  const secondsPerPick = settings?.timePerPick || 60;
+  const nextExpiresAt = new Date();
+  nextExpiresAt.setSeconds(nextExpiresAt.getSeconds() + secondsPerPick);
+
+  const { data: updatedDraftSession, error: updatePickError } = await supabase
+    .from('draft_sessions')
+    .update({
+      current_pick_index: newIndex,
+      status: isComplete ? 'completed' : 'drafting',
+      expires_at: isComplete ? null : nextExpiresAt.toISOString(),
+    })
+    .eq('id', sessionId)
+    .select()
+    .single();
+
+  if (updatePickError) throw updatePickError;
+
+  // If draft is complete, persist all picks to player_teams
+  if (isComplete) {
+    const { data: allPicks, error: fetchPicksError } = await supabase
+      .from('draft_picks')
+      .select('player_id, team_key')
+      .eq('session_id', sessionId);
+
+    if (fetchPicksError) throw fetchPicksError;
+
+    const playerTeamsToInsert = allPicks.map((pick) => ({
+      player_id: pick.player_id,
+      team_key: pick.team_key,
+      pool_id: poolId,
+    }));
+
+    const { error: insertTeamsError } = await supabase
+      .from('player_teams')
+      .insert(playerTeamsToInsert);
+
+    if (insertTeamsError) throw insertTeamsError;
+  }
+
+  return {
+    pick: {
+      player_id: playerId,
+      team_key: teamKey,
+      pick_number: currentPickIndex,
+    },
+    updatedDraft: updatedDraftSession,
+  };
+}
 
 router.post('/init', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
@@ -45,6 +120,7 @@ router.post('/init', async (req: Request, res: Response) => {
       pool_id: poolId,
       status: 'pre_draft',
       settings: settings,
+      pick_sequence: settings.pickSequence,
       pick_order: [],
       current_pick_index: 0,
     })
@@ -72,7 +148,7 @@ router.post('/start', async (req: Request, res: Response) => {
   if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
-    const { sessionId } = req.body as StartDraftRequest;
+    const { sessionId, playerOrder } = req.body as StartDraftRequest;
 
     if (!sessionId)
       return res
@@ -82,7 +158,7 @@ router.post('/start', async (req: Request, res: Response) => {
     // Fetch session to get pool_id and status
     const { data: session, error: sessionError } = await supabase
       .from('draft_sessions')
-      .select('pool_id, status')
+      .select('*')
       .eq('id', sessionId)
       .single();
 
@@ -132,9 +208,26 @@ router.post('/start', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'No players found for this pool' });
     }
 
-    // Shuffle the draft order
-    const shuffledPlayers = shuffle(players);
-    const pickOrder = shuffledPlayers.map((p) => p.player_id);
+    let basePlayerIds: string[];
+
+    if (playerOrder && playerOrder.length > 0) {
+      basePlayerIds = playerOrder;
+    } else {
+      const shuffledPlayers = shuffle(players);
+      basePlayerIds = shuffledPlayers.map((p) => p.player_id);
+    }
+
+    let fullPickOrder: string[] = [];
+    if (session.pick_sequence === 'weighted') {
+      fullPickOrder = generateWeightedOrder(basePlayerIds);
+    } else {
+      const rounds = session.settings?.teamsPerPlayer || 3;
+      fullPickOrder = generateSnakeOrder(basePlayerIds, rounds);
+    }
+
+    const secondsPerPick = session.settings?.timePerPick || 60;
+    const expiresAt = new Date();
+    expiresAt.setSeconds(expiresAt.getSeconds() + secondsPerPick);
 
     // Update status to drafting and set started_at
     const { data: updatedSession, error: updatedSessionError } = await supabase
@@ -142,7 +235,8 @@ router.post('/start', async (req: Request, res: Response) => {
       .update({
         status: 'drafting',
         started_at: new Date().toISOString(),
-        pick_order: pickOrder,
+        pick_order: fullPickOrder,
+        expires_at: expiresAt.toISOString(),
       })
       .eq('id', sessionId)
       .select()
@@ -225,67 +319,110 @@ router.post('/pick', async (req: Request, res: Response) => {
         .status(409)
         .json({ error: 'This team has already been picked' });
 
-    // Save pick to draft_picks
-    const { error: savePickError } = await supabase.from('draft_picks').insert({
-      session_id: sessionId,
-      player_id: poolPlayer.player_id,
-      team_key: teamKey,
-      pick_number: currentPickIndex,
-    });
-
-    if (savePickError) throw savePickError;
-
-    // Increment pick count, and check if draft is complete
-    const newIndex = currentPickIndex + 1;
-    const isComplete = newIndex >= pickOrder.length;
-
-    const { data: updatedDraftSession, error: updatePickError } = await supabase
-      .from('draft_sessions')
-      .update({
-        current_pick_index: newIndex,
-        status: isComplete ? 'completed' : 'drafting',
-      })
-      .eq('id', sessionId)
-      .select()
-      .single();
-
-    if (updatePickError) throw updatePickError;
-
-    // If draft is complete, persist all picks to player_teams
-    if (isComplete) {
-      const { data: allPicks, error: fetchPicksError } = await supabase
-        .from('draft_picks')
-        .select('player_id, team_key')
-        .eq('session_id', sessionId);
-
-      if (fetchPicksError) throw fetchPicksError;
-
-      const playerTeamsToInsert = allPicks.map((pick) => ({
-        player_id: pick.player_id,
-        team_key: pick.team_key,
-        pool_id: draftSession.pool_id,
-      }));
-
-      const { error: insertTeamsError } = await supabase
-        .from('player_teams')
-        .insert(playerTeamsToInsert);
-
-      if (insertTeamsError) throw insertTeamsError;
-    }
+    const result = await executePick(
+      sessionId,
+      poolPlayer.player_id,
+      teamKey,
+      currentPickIndex,
+      pickOrder,
+      draftSession.pool_id,
+      draftSession.settings,
+    );
 
     // Return updated state
     res.status(200).json({
       message: 'Pick saved successfully',
-      pick: {
-        player_id: poolPlayer.player_id,
-        team_key: teamKey,
-        pick_number: currentPickIndex,
-      },
-      updatedDraft: updatedDraftSession,
+      ...result,
     });
   } catch (error) {
     console.error('Error processing pick:', error);
     res.status(500).json({ error: 'Failed to process pick' });
+  }
+});
+
+router.post('/auto-pick', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const userId = authReq.auth.userId;
+
+  if (!userId) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  try {
+    const { sessionId } = req.body as { sessionId: string };
+
+    if (!sessionId) {
+      return res.status(400).json({ error: 'Session ID is required' });
+    }
+
+    const { data: draftSession, error: errorFetchingDraft } = await supabase
+      .from('draft_sessions')
+      .select('*')
+      .eq('id', sessionId)
+      .single();
+
+    if (errorFetchingDraft || !draftSession) {
+      return res.status(404).json({ error: 'Draft session not found' });
+    }
+
+    if (draftSession.status !== 'drafting') {
+      return res.status(400).json({ error: 'Draft is not active' });
+    }
+
+    // Verify timer has expired
+    const expiresAt = draftSession.expires_at
+      ? new Date(draftSession.expires_at)
+      : null;
+    if (expiresAt && expiresAt > new Date()) {
+      return res.status(400).json({ error: 'Timer has not expired yet' });
+    }
+
+    // Get the player whose turn it is
+    const currentPlayerId =
+      draftSession.pick_order[draftSession.current_pick_index];
+
+    // Fetch pool and league data to find available teams
+    const { data: pool } = await supabase
+      .from('pools')
+      .select('league')
+      .eq('id', draftSession.pool_id)
+      .single();
+
+    if (!pool) return res.status(404).json({ error: 'Pool not found' });
+
+    const leagueTeams = await getLeagueData(pool.league);
+    const { data: existingPicks } = await supabase
+      .from('draft_picks')
+      .select('team_key')
+      .eq('session_id', sessionId);
+
+    const pickedKeys = new Set((existingPicks || []).map((p) => p.team_key));
+    const availableTeams = leagueTeams.filter((t) => !pickedKeys.has(t.key));
+
+    if (availableTeams.length === 0) {
+      return res.status(400).json({ error: 'No teams available to pick' });
+    }
+
+    const randomTeam =
+      availableTeams[Math.floor(Math.random() * availableTeams.length)];
+
+    const result = await executePick(
+      sessionId,
+      currentPlayerId,
+      randomTeam.key,
+      draftSession.current_pick_index,
+      draftSession.pick_order,
+      draftSession.pool_id,
+      draftSession.settings,
+    );
+
+    res.status(200).json({
+      message: 'Auto-pick executed successfully',
+      ...result,
+    });
+  } catch (error) {
+    console.error('Error in auto-pick:', error);
+    res.status(500).json({ error: 'Failed to execute auto-pick' });
   }
 });
 
