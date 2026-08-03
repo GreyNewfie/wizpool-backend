@@ -34,6 +34,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
 			user_pools!inner(user_id, role),
 			pool_players (
 				player_id,
+				user_id,
 				player_team_name,
 				players (
 					name
@@ -117,6 +118,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
         id: pp.player_id,
         name: pp.players.name,
         teamName: pp.player_team_name,
+        userId: pp.user_id || null,
         inviteStatus: invitationsMap[pp.player_id] || 'accepted',
         teams: playerTeams,
         totalWins,
@@ -190,11 +192,12 @@ router.post('/', async (req, res) => {
     if (playersError) throw playersError;
 
     // 3. Bulk insert pool players
-    const poolPlayersToInsert = poolData.players.map((p) => ({
+    const poolPlayersToInsert = poolData.players.map((p, index) => ({
       pool_id: poolData.id,
       pool_name: poolData.name,
       player_id: p.id,
       player_team_name: p.teamName || '',
+      user_id: p.userId || (index === 0 ? poolData.userId : null),
     }));
 
     const { error: poolPlayersError } = await supabase
@@ -278,6 +281,7 @@ router.put('/:poolId', async (req: Request, res: Response) => {
       pool_name: poolData.name,
       player_id: p.id,
       player_team_name: p.teamName || '',
+      ...(p.userId ? { user_id: p.userId } : {}),
     }));
     const { error: ppError } = await supabase
       .from('pool_players')
