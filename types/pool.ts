@@ -33,6 +33,7 @@ export interface Player {
   teams: Team[];
   totalWins: number;
   totalLosses: number;
+  userId?: string | null;
 }
 
 // Compelete pool with players and their teams with league data
