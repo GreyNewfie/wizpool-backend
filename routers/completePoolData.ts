@@ -31,7 +31,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       .select(
         `
 			*,
-			user_pools!inner(user_id, role),
+			user_pools(user_id, role),
 			pool_players (
 				player_id,
 				user_id,
@@ -43,7 +43,6 @@ router.get('/:poolId', async (req: Request, res: Response) => {
 			`,
       )
       .eq('id', poolId)
-      .eq('user_pools.user_id', userId)
       .single();
 
     if (error) {
@@ -53,6 +52,16 @@ router.get('/:poolId', async (req: Request, res: Response) => {
           .json({ error: `Pool with id ${poolId} not found` });
 
       throw error;
+    }
+
+    // Authorization check: verify user belongs to this pool
+    const currentUserPool = pool.user_pools?.find(
+      (up: any) => up.user_id === userId,
+    );
+    if (!currentUserPool) {
+      return res
+        .status(403)
+        .json({ error: 'You do not have access to this pool' });
     }
 
     // Fetch player_teams separately for this pool
@@ -74,14 +83,20 @@ router.get('/:poolId', async (req: Request, res: Response) => {
 
     const { data: invitations, error: invitationsError } = await supabase
       .from('pool_invitations')
-      .select('player_id, status')
+      .select('player_id, status, invitee_id')
       .eq('pool_id', poolId);
 
     if (invitationsError) throw invitationsError;
 
-    const invitationsMap: Record<string, string> = {};
+    const invitationsMap: Record<
+      string,
+      { status: string; inviteeId?: string | null }
+    > = {};
     invitations?.forEach((invite) => {
-      invitationsMap[invite.player_id] = invite.status;
+      invitationsMap[invite.player_id] = {
+        status: invite.status,
+        inviteeId: invite.invitee_id,
+      };
     });
 
     const { data: draftSession, error: draftError } = await supabase
@@ -95,7 +110,11 @@ router.get('/:poolId', async (req: Request, res: Response) => {
 
     const leagueData = await getLeagueData(String(pool.league));
 
-    const playersWithStats = pool.pool_players.map((pp: any) => {
+    const adminUserId = pool.user_pools?.find(
+      (up: any) => up.role === 'admin',
+    )?.user_id;
+
+    const playersWithStats = pool.pool_players.map((pp: any, index: number) => {
       const teamKeys = playerTeamsMap[pp.player_id] || [];
       const playerTeams = teamKeys.map((teamKey: string) => {
         const stats = leagueData.find((t) => t.key === teamKey);
@@ -114,12 +133,17 @@ router.get('/:poolId', async (req: Request, res: Response) => {
         0,
       );
 
+      const resolvedUserId =
+        pp.user_id ||
+        invitationsMap[pp.player_id]?.inviteeId ||
+        (index === 0 ? adminUserId || userId : null);
+
       return {
         id: pp.player_id,
         name: pp.players.name,
         teamName: pp.player_team_name,
-        userId: pp.user_id || null,
-        inviteStatus: invitationsMap[pp.player_id] || 'accepted',
+        userId: resolvedUserId,
+        inviteStatus: invitationsMap[pp.player_id]?.status || 'accepted',
         teams: playerTeams,
         totalWins,
         totalLosses,
@@ -134,7 +158,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       dateCreated: pool.created_at,
       players: playersWithStats,
       userId: userId,
-      userRole: pool.user_pools[0]?.role,
+      userRole: currentUserPool.role,
       draftSession: draftSession || null,
     };
 
