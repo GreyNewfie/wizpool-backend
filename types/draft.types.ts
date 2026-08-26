@@ -1,5 +1,7 @@
 export type draft_status = 'pre_draft' | 'drafting' | 'completed';
 
+export type pick_sequence_type = 'snake' | 'linear' | 'weighted';
+
 export interface DraftSession {
   id: string;
   pool_id: string;
@@ -11,7 +13,7 @@ export interface DraftSession {
   };
   created_at: string;
   started_at: string;
-  pick_sequence: 'snake' | 'weighted';
+  pick_sequence: pick_sequence_type;
   expires_at: string | null;
 }
 
@@ -34,6 +36,6 @@ export interface InitDraftRequest {
   settings: {
     timePerPick: number;
     teamsPerPlayer: number;
-    pickSequence: 'snake' | 'weighted';
+    pickSequence: pick_sequence_type;
   };
 }
