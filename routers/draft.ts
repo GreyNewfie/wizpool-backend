@@ -121,7 +121,6 @@ router.post('/init', async (req: Request, res: Response) => {
       pool_id: poolId,
       status: 'pre_draft',
       settings: settings,
-      pick_sequence: settings.pickSequence,
       pick_order: [],
       current_pick_index: 0,
     })
@@ -220,10 +219,12 @@ router.post('/start', async (req: Request, res: Response) => {
 
     let fullPickOrder: string[] = [];
     const rounds = session.settings?.teamsPerPlayer || 3;
+    const sequence =
+      session.settings?.pickSequence || session.pick_sequence || 'snake';
 
-    if (session.pick_sequence === 'weighted') {
+    if (sequence === 'weighted') {
       fullPickOrder = generateWeightedOrder(basePlayerIds);
-    } else if (session.pick_sequence === 'linear') {
+    } else if (sequence === 'linear') {
       fullPickOrder = generateLinearOrder(basePlayerIds, rounds);
     } else {
       fullPickOrder = generateSnakeOrder(basePlayerIds, rounds);
@@ -525,15 +526,12 @@ router.patch('/session/:sessionId', async (req: Request, res: Response) => {
       ...(session.settings || {}),
       ...(settings || {}),
       ...(playerOrder ? { playerOrder } : {}),
+      ...(pickSequence ? { pickSequence } : {}),
     };
 
     const updatePayload: Record<string, any> = {
       settings: updatedSettings,
     };
-
-    if (pickSequence) {
-      updatePayload.pick_sequence = pickSequence;
-    }
 
     const { data: updatedSession, error: updateError } = await supabase
       .from('draft_sessions')
@@ -542,12 +540,22 @@ router.patch('/session/:sessionId', async (req: Request, res: Response) => {
       .select()
       .single();
 
-    if (updateError) throw updateError;
+    if (updateError) {
+      console.error('Supabase update draft_sessions error:', updateError);
+      return res.status(500).json({
+        error: updateError.message || 'Failed to update draft settings',
+        details: updateError.details,
+        code: updateError.code,
+      });
+    }
 
     res.status(200).json({ draftSession: updatedSession });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error updating draft session settings:', error);
-    res.status(500).json({ error: 'Failed to update draft settings' });
+    res.status(500).json({
+      error: error?.message || 'Failed to update draft settings',
+      details: error?.details,
+    });
   }
 });
 

@@ -23,7 +23,7 @@ const corsOptions = {
     'https://wizpool-app-git-staging-greynewfies-projects.vercel.app',
     'https://d3tm2i9s4796wg.cloudfront.net',
   ],
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true, // For aws deployment practice
   exposedHeaders: ['Authorization'], // For aws deployment practice
