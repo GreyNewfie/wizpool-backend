@@ -9,6 +9,7 @@ import { supabase } from '../db';
 import {
   shuffle,
   generateSnakeOrder,
+  generateLinearOrder,
   generateWeightedOrder,
 } from '../services/draftServices';
 import getLeagueData from '../services/leagueDataService';
@@ -120,7 +121,6 @@ router.post('/init', async (req: Request, res: Response) => {
       pool_id: poolId,
       status: 'pre_draft',
       settings: settings,
-      pick_sequence: settings.pickSequence,
       pick_order: [],
       current_pick_index: 0,
     })
@@ -218,10 +218,15 @@ router.post('/start', async (req: Request, res: Response) => {
     }
 
     let fullPickOrder: string[] = [];
-    if (session.pick_sequence === 'weighted') {
+    const rounds = session.settings?.teamsPerPlayer || 3;
+    const sequence =
+      session.settings?.pickSequence || session.pick_sequence || 'snake';
+
+    if (sequence === 'weighted') {
       fullPickOrder = generateWeightedOrder(basePlayerIds);
+    } else if (sequence === 'linear') {
+      fullPickOrder = generateLinearOrder(basePlayerIds, rounds);
     } else {
-      const rounds = session.settings?.teamsPerPlayer || 3;
       fullPickOrder = generateSnakeOrder(basePlayerIds, rounds);
     }
 
@@ -423,6 +428,134 @@ router.post('/auto-pick', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error in auto-pick:', error);
     res.status(500).json({ error: 'Failed to execute auto-pick' });
+  }
+});
+
+router.get('/pool/:poolId/session', async (req: Request, res: Response) => {
+  const authRequest = req as AuthenticatedRequest;
+  const userId = authRequest.auth?.userId;
+
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { poolId } = req.params;
+
+    // Check if user is a member of this pool
+    const { data: poolMember, error: poolMemberError } = await supabase
+      .from('user_pools')
+      .select('*')
+      .eq('pool_id', poolId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (poolMemberError) {
+      console.error('Error fetching pool member:', poolMemberError);
+      return res
+        .status(500)
+        .json({ error: 'Failed to verify pool membership' });
+    }
+
+    if (!poolMember) {
+      return res.status(403).json({ error: 'Not authorized for this pool' });
+    }
+
+    // Fetch active or latest draft session for this pool
+    const { data: draftSession, error: sessionError } = await supabase
+      .from('draft_sessions')
+      .select('*')
+      .eq('pool_id', poolId)
+      .in('status', ['pre_draft', 'drafting', 'completed'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (sessionError) {
+      console.error('Error fetching pool draft session:', sessionError);
+      return res.status(500).json({ error: 'Failed to fetch draft session' });
+    }
+
+    res.status(200).json({ draftSession });
+  } catch (error) {
+    console.error('Error in GET /pool/:poolId/session:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.patch('/session/:sessionId', async (req: Request, res: Response) => {
+  const authRequest = req as AuthenticatedRequest;
+  const userId = authRequest.auth?.userId;
+
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { sessionId } = req.params;
+    const { settings, pickSequence, playerOrder } = req.body;
+
+    const { data: session, error: sessionError } = await supabase
+      .from('draft_sessions')
+      .select('*')
+      .eq('id', sessionId)
+      .single();
+
+    if (sessionError || !session) {
+      return res.status(404).json({ error: 'Draft session not found' });
+    }
+
+    if (session.status !== 'pre_draft') {
+      return res.status(400).json({
+        error: 'Cannot update settings for a draft that has already started',
+      });
+    }
+
+    // Validate the requester is the pool admin
+    const { data: poolAdmin, error: poolAdminError } = await supabase
+      .from('user_pools')
+      .select('user_id')
+      .eq('pool_id', session.pool_id)
+      .eq('user_id', userId)
+      .eq('role', 'admin')
+      .maybeSingle();
+
+    if (poolAdminError || !poolAdmin) {
+      return res
+        .status(403)
+        .json({ error: 'Only the admin can update draft settings' });
+    }
+
+    const updatedSettings = {
+      ...(session.settings || {}),
+      ...(settings || {}),
+      ...(playerOrder ? { playerOrder } : {}),
+      ...(pickSequence ? { pickSequence } : {}),
+    };
+
+    const updatePayload: Record<string, any> = {
+      settings: updatedSettings,
+    };
+
+    const { data: updatedSession, error: updateError } = await supabase
+      .from('draft_sessions')
+      .update(updatePayload)
+      .eq('id', sessionId)
+      .select()
+      .single();
+
+    if (updateError) {
+      console.error('Supabase update draft_sessions error:', updateError);
+      return res.status(500).json({
+        error: updateError.message || 'Failed to update draft settings',
+        details: updateError.details,
+        code: updateError.code,
+      });
+    }
+
+    res.status(200).json({ draftSession: updatedSession });
+  } catch (error: any) {
+    console.error('Error updating draft session settings:', error);
+    res.status(500).json({
+      error: error?.message || 'Failed to update draft settings',
+      details: error?.details,
+    });
   }
 });
 

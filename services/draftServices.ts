@@ -23,6 +23,16 @@ export function generateSnakeOrder<T>(players: T[], rounds: number): T[] {
   return pickOrder;
 }
 
+export function generateLinearOrder<T>(players: T[], rounds: number): T[] {
+  const pickOrder: T[] = [];
+
+  for (let round = 0; round < rounds; round++) {
+    pickOrder.push(...players);
+  }
+
+  return pickOrder;
+}
+
 export function generateWeightedOrder<T>(players: T[]): T[] {
   if (players.length !== 10) {
     throw new Error(
