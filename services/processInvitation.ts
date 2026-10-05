@@ -19,11 +19,12 @@ export default async function processInvitation(
   playerId: string,
   email: string,
 ) {
+  const playerEmail = email.toLocaleLowerCase().trim();
   // Step 1: Check if the email belongs to an existing Clerk user
   let inviteeId: string | null = null;
   try {
     const users = await clerkClient.users.getUserList({
-      emailAddress: [email],
+      emailAddress: [playerEmail],
     });
 
     if (users.data.length > 0) inviteeId = users.data[0].id;
@@ -39,7 +40,7 @@ export default async function processInvitation(
     .from('pool_invitations')
     .select('*')
     .eq('pool_id', poolId)
-    .eq('invitee_email', email)
+    .eq('invitee_email', playerEmail)
     .eq('status', 'pending')
     .maybeSingle();
 
@@ -57,7 +58,7 @@ export default async function processInvitation(
     .insert({
       pool_id: poolId,
       inviter_id: inviterId,
-      invitee_email: email,
+      invitee_email: playerEmail,
       invitee_id: inviteeId,
       player_id: playerId,
       status: 'pending',
@@ -99,7 +100,7 @@ export default async function processInvitation(
     try {
       const invitationResponse = await clerkClient.invitations.createInvitation(
         {
-          emailAddress: email,
+          emailAddress: playerEmail,
           redirectUrl: 'https://wizpool-app.vercel.app/accept-invite',
           publicMetadata: {
             poolId: poolId,
@@ -121,16 +122,16 @@ export default async function processInvitation(
       return { success: false, email, error: 'Failed to send invite email.' };
     }
   } else {
-    // Step 5: For existing users, send the invitation through Pingram
+    // Step 6: For existing users, send the invitation through Pingram
     try {
       const response = await pingram.send({
         type: 'pool_invite',
         to: {
-          email: email,
+          email: playerEmail,
         },
         parameters: {
           poolName: pool?.name || 'a new pool',
-          poolId,
+          pool_id: poolId,
         },
       });
 
