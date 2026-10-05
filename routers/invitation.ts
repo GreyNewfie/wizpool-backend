@@ -137,14 +137,16 @@ router.put('/:poolId/accept', async (req: Request, res: Response) => {
 
     // Verify this user is the invitee by finding a pending invitation for their email
     const user = await clerkClient.users.getUser(userId);
-    const userEmail = user.emailAddresses[0].emailAddress.toLowerCase();
+    const userEmails = user.emailAddresses.map((e) =>
+      e.emailAddress.toLowerCase(),
+    );
 
     const { data: invitation, error: invitationError } = await supabase
       .from('pool_invitations')
       .select('*')
       .eq('pool_id', poolId)
-      .eq('invitee_email', userEmail)
       .eq('status', 'pending')
+      .or(`invitee_id.eq.${userId},invitee_email.in.(${userEmails.join(',')})`)
       .single();
 
     if (invitationError || !invitation)
@@ -156,6 +158,7 @@ router.put('/:poolId/accept', async (req: Request, res: Response) => {
     const { error: addUserError } = await supabase.from('user_pools').insert({
       user_id: userId,
       pool_id: poolId,
+      role: 'member',
     });
 
     if (addUserError) throw addUserError;
