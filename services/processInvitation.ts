@@ -101,7 +101,7 @@ export default async function processInvitation(
       const invitationResponse = await clerkClient.invitations.createInvitation(
         {
           emailAddress: playerEmail,
-          redirectUrl: 'https://wizpool-app.vercel.app/accept-invite',
+          redirectUrl: 'https://www.wizpool.app/accept-invite',
           publicMetadata: {
             poolId: poolId,
             invitationId: invitationId,
