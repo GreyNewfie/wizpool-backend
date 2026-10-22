@@ -118,6 +118,7 @@ export default async function processInvitation(
         invitationId,
       };
     } catch (error) {
+      console.error('Clerk createInvitation error:', error);
       await supabase.from('pool_invitations').delete().eq('id', invitationId);
       return { success: false, email, error: 'Failed to send invite email.' };
     }
