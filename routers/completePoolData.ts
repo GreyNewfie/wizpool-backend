@@ -143,7 +143,9 @@ router.get('/:poolId', async (req: Request, res: Response) => {
         name: pp.players.name,
         teamName: pp.player_team_name,
         userId: resolvedUserId,
-        inviteStatus: invitationsMap[pp.player_id]?.status || 'accepted',
+        inviteStatus:
+          invitationsMap[pp.player_id]?.status ||
+          (pp.user_id || index === 0 ? 'accepted' : 'pending'),
         teams: playerTeams,
         totalWins,
         totalLosses,

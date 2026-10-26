@@ -101,7 +101,7 @@ export default async function processInvitation(
       const invitationResponse = await clerkClient.invitations.createInvitation(
         {
           emailAddress: playerEmail,
-          redirectUrl: 'https://www.wizpool.app/accept-invite',
+          redirectUrl: process.env.INVITE_REDIRECT_URL,
           publicMetadata: {
             poolId: poolId,
             invitationId: invitationId,
@@ -118,6 +118,7 @@ export default async function processInvitation(
         invitationId,
       };
     } catch (error) {
+      console.error('Clerk createInvitation error:', error);
       await supabase.from('pool_invitations').delete().eq('id', invitationId);
       return { success: false, email, error: 'Failed to send invite email.' };
     }
@@ -130,8 +131,9 @@ export default async function processInvitation(
           email: playerEmail,
         },
         parameters: {
-          poolName: pool?.name || 'a new pool',
+          pool_name: pool?.name || 'a new pool',
           pool_id: poolId,
+          invite_url: `${process.env.INVITE_REDIRECT_URL}?poolId=${poolId}`,
         },
       });
 

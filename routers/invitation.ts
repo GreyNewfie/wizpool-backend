@@ -149,10 +149,17 @@ router.put('/:poolId/accept', async (req: Request, res: Response) => {
       .or(`invitee_id.eq.${userId},invitee_email.in.(${userEmails.join(',')})`)
       .single();
 
-    if (invitationError || !invitation)
+    if (invitationError || !invitation) {
+      await clerkClient.users.updateUserMetadata(userId, {
+        publicMetadata: {
+          poolId: null,
+          invitationId: null,
+        },
+      });
       return res
         .status(404)
         .json({ error: 'Invitation not found or has already been accepted' });
+    }
 
     // Add user to user pool
     const { error: addUserError } = await supabase.from('user_pools').insert({
@@ -181,7 +188,10 @@ router.put('/:poolId/accept', async (req: Request, res: Response) => {
 
     // Remove metadata from user once invitation has been accepted
     await clerkClient.users.updateUserMetadata(userId, {
-      publicMetadata: undefined,
+      publicMetadata: {
+        poolId: null,
+        invitationId: null,
+      },
     });
 
     res.status(200).json({
