@@ -425,7 +425,12 @@ router.post('/auto-pick', async (req: Request, res: Response) => {
       message: 'Auto-pick executed successfully',
       ...result,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === '23505') {
+      return res.status(200).json({
+        message: 'Auto-pick already processed for this turn',
+      });
+    }
     console.error('Error in auto-pick:', error);
     res.status(500).json({ error: 'Failed to execute auto-pick' });
   }
@@ -601,6 +606,32 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     res.status(200).json({ data: poolData });
   } catch (error) {
     console.error('Error fetching draft session:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.get('/session/:sessionId/picks', async (req: Request, res: Response) => {
+  const authRequest = req as AuthenticatedRequest;
+  const userId = authRequest.auth.userId;
+
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { sessionId } = req.params;
+
+    const { data: picks, error } = await supabase
+      .from('draft_picks')
+      .select('*')
+      .eq('session_id', sessionId)
+      .order('pick_number', { ascending: true });
+
+    if (error) {
+      return res.status(500).json({ error: 'Failed to fetch draft picks' });
+    }
+
+    res.status(200).json({ picks: picks || [] });
+  } catch (error) {
+    console.error('Error fetching draft picks:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
