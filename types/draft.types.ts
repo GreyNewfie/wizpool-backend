@@ -1,4 +1,4 @@
-export type draft_status = 'pre_draft' | 'drafting' | 'completed';
+export type draft_status = 'pre_draft' | 'drafting' | 'paused' | 'completed';
 
 export type pick_sequence_type = 'snake' | 'linear' | 'weighted';
 
@@ -15,6 +15,8 @@ export interface DraftSession {
   started_at: string;
   pick_sequence: pick_sequence_type;
   expires_at: string | null;
+  paused_remaining_seconds: number | null;
+  pause_expires_at: string | null;
 }
 
 export interface DraftPick {

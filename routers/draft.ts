@@ -86,6 +86,8 @@ async function executePick(
   };
 }
 
+const PAUSE_LIMIT_MS = 10 * 60 * 1000;
+
 router.post('/init', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
 
@@ -105,7 +107,7 @@ router.post('/init', async (req: Request, res: Response) => {
     .from('draft_sessions')
     .select('id')
     .eq('pool_id', poolId)
-    .in('status', ['pre_draft', 'drafting'])
+    .in('status', ['pre_draft', 'drafting', 'paused'])
     .single();
 
   if (existing) {
@@ -254,6 +256,168 @@ router.post('/start', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error starting draft:', error);
     res.status(500).json({ error: 'Failed to start the draft' });
+  }
+});
+
+router.post('/pause', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const userId = authReq.auth.userId;
+
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { sessionId } = req.body as { sessionId: string };
+
+    if (!sessionId) {
+      return res.status(400).json({ error: 'sessionId is required' });
+    }
+
+    const { data: session, error: sessionError } = await supabase
+      .from('draft_sessions')
+      .select('*')
+      .eq('id', sessionId)
+      .single();
+
+    if (sessionError) {
+      if (sessionError.code === 'PGRST116') {
+        return res.status(404).json({ error: 'Draft session not found' });
+      }
+      throw sessionError;
+    }
+
+    if (session.status !== 'drafting') {
+      return res.status(400).json({ error: 'Draft is not currently active' });
+    }
+
+    const { data: poolAdmin, error: poolAdminError } = await supabase
+      .from('user_pools')
+      .select('user_id')
+      .eq('pool_id', session.pool_id)
+      .eq('user_id', userId)
+      .eq('role', 'admin')
+      .maybeSingle();
+
+    if (poolAdminError || !poolAdmin) {
+      return res
+        .status(403)
+        .json({ error: 'Only the admin can pause the draft' });
+    }
+
+    const expiresAtMs = session.expires_at
+      ? new Date(session.expires_at).getTime()
+      : Date.now();
+    const pausedRemainingSeconds = Math.max(
+      0,
+      Math.ceil((expiresAtMs - Date.now()) / 1000),
+    );
+    const pauseExpiresAt = new Date(Date.now() + PAUSE_LIMIT_MS);
+
+    const { data: updatedSession, error: updateError } = await supabase
+      .from('draft_sessions')
+      .update({
+        status: 'paused',
+        paused_remaining_seconds: pausedRemainingSeconds,
+        pause_expires_at: pauseExpiresAt.toISOString(),
+        expires_at: null,
+      })
+      .eq('id', sessionId)
+      .eq('status', 'drafting')
+      .select()
+      .maybeSingle();
+
+    if (updateError) throw updateError;
+
+    if (!updatedSession) {
+      return res.status(409).json({ error: 'Draft could not be paused' });
+    }
+
+    res.status(200).json({ draftSession: updatedSession });
+  } catch (error) {
+    console.error('Error pausing draft:', error);
+    res.status(500).json({ error: 'Failed to pause the draft' });
+  }
+});
+
+router.post('/resume', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const userId = authReq.auth.userId;
+
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const { sessionId } = req.body as { sessionId: string };
+
+    if (!sessionId) {
+      return res.status(400).json({ error: 'sessionId is required' });
+    }
+
+    const { data: session, error: sessionError } = await supabase
+      .from('draft_sessions')
+      .select('*')
+      .eq('id', sessionId)
+      .single();
+
+    if (sessionError) {
+      if (sessionError.code === 'PGRST116') {
+        return res.status(404).json({ error: 'Draft session not found' });
+      }
+      throw sessionError;
+    }
+
+    if (session.status !== 'paused') {
+      return res.status(400).json({ error: 'Draft is not paused' });
+    }
+
+    const { data: poolAdmin, error: poolAdminError } = await supabase
+      .from('user_pools')
+      .select('user_id')
+      .eq('pool_id', session.pool_id)
+      .eq('user_id', userId)
+      .eq('role', 'admin')
+      .maybeSingle();
+
+    if (poolAdminError) throw poolAdminError;
+
+    const pauseDeadline = session.pause_expires_at
+      ? new Date(session.pause_expires_at).getTime()
+      : null;
+    const pauseExpired = pauseDeadline !== null && Date.now() >= pauseDeadline;
+
+    if (!poolAdmin && !pauseExpired) {
+      return res
+        .status(403)
+        .json({ error: 'Only the admin can resume the draft' });
+    }
+
+    const seconds =
+      session.paused_remaining_seconds > 0
+        ? session.paused_remaining_seconds
+        : session.settings?.timePerPick || 60;
+    const expiresAt = new Date(Date.now() + seconds * 1000);
+
+    const { data: updatedSession, error: updateError } = await supabase
+      .from('draft_sessions')
+      .update({
+        status: 'drafting',
+        expires_at: expiresAt.toISOString(),
+        paused_remaining_seconds: null,
+        pause_expires_at: null,
+      })
+      .eq('id', sessionId)
+      .eq('status', 'paused')
+      .select()
+      .maybeSingle();
+
+    if (updateError) throw updateError;
+
+    if (!updatedSession) {
+      return res.status(409).json({ error: 'Draft could not be resumed' });
+    }
+
+    res.status(200).json({ draftSession: updatedSession });
+  } catch (error) {
+    console.error('Error resuming draft:', error);
+    res.status(500).json({ error: 'Failed to resume the draft' });
   }
 });
 
@@ -436,6 +600,10 @@ router.post('/auto-pick', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/pause', async (req: Request, res: Response) => {
+  
+})
+
 router.get('/pool/:poolId/session', async (req: Request, res: Response) => {
   const authRequest = req as AuthenticatedRequest;
   const userId = authRequest.auth?.userId;
@@ -469,7 +637,7 @@ router.get('/pool/:poolId/session', async (req: Request, res: Response) => {
       .from('draft_sessions')
       .select('*')
       .eq('pool_id', poolId)
-      .in('status', ['pre_draft', 'drafting', 'completed'])
+      .in('status', ['pre_draft', 'drafting', 'paused', 'completed'])
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
