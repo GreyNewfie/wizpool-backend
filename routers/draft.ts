@@ -86,6 +86,26 @@ async function executePick(
   };
 }
 
+async function loadCurrentDraft(sessionId: string) {
+  const { data: currentSession, error } = await supabase
+    .from('draft_sessions')
+    .select('*')
+    .eq('id', sessionId)
+    .single();
+
+  if (error || !currentSession) return null;
+
+  const { data: latestPick } = await supabase
+    .from('draft_picks')
+    .select('player_id, team_key, pick_number')
+    .eq('session_id', sessionId)
+    .order('pick_number', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return { currentSession, latestPick: latestPick ?? null };
+}
+
 const PAUSE_LIMIT_MS = 10 * 60 * 1000;
 
 router.post('/init', async (req: Request, res: Response) => {
@@ -543,7 +563,12 @@ router.post('/auto-pick', async (req: Request, res: Response) => {
       ? new Date(draftSession.expires_at)
       : null;
     if (expiresAt && expiresAt > new Date()) {
-      return res.status(400).json({ error: 'Timer has not expired yet' });
+      const snapshot = await loadCurrentDraft(sessionId);
+      return res.status(400).json({
+        error: 'Timer has not expired yet',
+        updatedDraft: snapshot?.currentSession ?? draftSession,
+        pick: snapshot?.latestPick ?? null,
+      });
     }
 
     // Get the player whose turn it is
@@ -591,8 +616,11 @@ router.post('/auto-pick', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     if (error?.code === '23505') {
+      const snapshot = await loadCurrentDraft(sessionId);
       return res.status(200).json({
         message: 'Auto-pick already processed for this turn',
+        updatedDraft: snapshot?.currentSession ?? null,
+        pick: snapshot?.latestPick ?? null,
       });
     }
     console.error('Error in auto-pick:', error);
