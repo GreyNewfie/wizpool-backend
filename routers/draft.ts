@@ -532,14 +532,13 @@ router.post('/pick', async (req: Request, res: Response) => {
 router.post('/auto-pick', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
   const userId = authReq.auth.userId;
+  const { sessionId } = req.body as { sessionId: string };
 
   if (!userId) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
   try {
-    const { sessionId } = req.body as { sessionId: string };
-
     if (!sessionId) {
       return res.status(400).json({ error: 'Session ID is required' });
     }
