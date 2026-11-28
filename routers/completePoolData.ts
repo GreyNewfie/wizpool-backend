@@ -103,7 +103,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       .from('draft_sessions')
       .select('*')
       .eq('pool_id', poolId)
-      .in('status', ['pre_draft', 'drafting'])
+      .in('status', ['pre_draft', 'drafting', 'paused'])
       .maybeSingle();
 
     if (draftError) console.error('Error fetching draft session:', draftError);
