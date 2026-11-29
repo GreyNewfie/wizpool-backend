@@ -10,6 +10,7 @@ export interface DraftSession {
   current_pick_index: number;
   settings: {
     seconds_per_pick: number;
+    startsAt?: string;
   };
   created_at: string;
   started_at: string;
