@@ -114,6 +114,15 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       (up: any) => up.role === 'admin',
     )?.user_id;
 
+    // Older pools left the creator's user_id null and treated the first player
+    // as that creator. Row order is not stable, so only use that fallback when
+    // the creator is not already linked to a real player.
+    const creatorUserId = adminUserId || userId;
+    const creatorAlreadyLinked = pool.pool_players.some((pp: any) => {
+      const inviteeId = invitationsMap[pp.player_id]?.inviteeId;
+      return pp.user_id === creatorUserId || inviteeId === creatorUserId;
+    });
+
     const playersWithStats = pool.pool_players.map((pp: any, index: number) => {
       const teamKeys = playerTeamsMap[pp.player_id] || [];
       const playerTeams = teamKeys.map((teamKey: string) => {
@@ -136,7 +145,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
       const resolvedUserId =
         pp.user_id ||
         invitationsMap[pp.player_id]?.inviteeId ||
-        (index === 0 ? adminUserId || userId : null);
+        (index === 0 && !creatorAlreadyLinked ? creatorUserId : null);
 
       return {
         id: pp.player_id,
@@ -145,7 +154,7 @@ router.get('/:poolId', async (req: Request, res: Response) => {
         userId: resolvedUserId,
         inviteStatus:
           invitationsMap[pp.player_id]?.status ||
-          (pp.user_id || index === 0 ? 'accepted' : 'pending'),
+          (resolvedUserId ? 'accepted' : 'pending'),
         teams: playerTeams,
         totalWins,
         totalLosses,
