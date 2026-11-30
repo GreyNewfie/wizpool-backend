@@ -112,7 +112,7 @@ async function loadCurrentDraft(sessionId: string) {
 
 const PAUSE_LIMIT_MS = 10 * 60 * 1000;
 const START_DELAY_MS = 15 * 1000;
-const PICK_REVEAL_MS = 3 * 1000;
+const PICK_REVEAL_MS = 4 * 1000;
 
 function isAwaitingDraftStart(session: {
   settings?: { startsAt?: string };
