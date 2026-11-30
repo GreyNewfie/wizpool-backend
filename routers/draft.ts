@@ -37,9 +37,9 @@ async function executePick(
   const newIndex = currentPickIndex + 1;
   const isComplete = newIndex >= pickOrder.length;
 
+  const revealUntil = new Date(Date.now() + PICK_REVEAL_MS);
   const secondsPerPick = settings?.timePerPick || 60;
-  const nextExpiresAt = new Date();
-  nextExpiresAt.setSeconds(nextExpiresAt.getSeconds() + secondsPerPick);
+  const nextExpiresAt = new Date(revealUntil.getTime() + secondsPerPick * 1000);
 
   const { data: updatedDraftSession, error: updatePickError } = await supabase
     .from('draft_sessions')
@@ -47,6 +47,10 @@ async function executePick(
       current_pick_index: newIndex,
       status: isComplete ? 'completed' : 'drafting',
       expires_at: isComplete ? null : nextExpiresAt.toISOString(),
+      settings: {
+        ...(settings || {}),
+        revealUntil: revealUntil.toISOString(),
+      },
     })
     .eq('id', sessionId)
     .select()
@@ -108,6 +112,7 @@ async function loadCurrentDraft(sessionId: string) {
 
 const PAUSE_LIMIT_MS = 10 * 60 * 1000;
 const START_DELAY_MS = 15 * 1000;
+const PICK_REVEAL_MS = 3 * 1000;
 
 function isAwaitingDraftStart(session: {
   settings?: { startsAt?: string };
@@ -116,6 +121,15 @@ function isAwaitingDraftStart(session: {
   if (!startsAt) return false;
   const startsAtMs = new Date(startsAt).getTime();
   return !Number.isNaN(startsAtMs) && Date.now() < startsAtMs;
+}
+
+function isPickRevealActive(session: {
+  settings?: { revealUntil?: string };
+}): boolean {
+  const revealUntil = session.settings?.revealUntil;
+  if (!revealUntil) return false;
+  const revealUntilMs = new Date(revealUntil).getTime();
+  return !Number.isNaN(revealUntilMs) && Date.now() < revealUntilMs;
 }
 
 router.post('/init', async (req: Request, res: Response) => {
@@ -509,6 +523,12 @@ router.post('/pick', async (req: Request, res: Response) => {
         .json({ error: 'The draft countdown is still running' });
     }
 
+    if (isPickRevealActive(draftSession)) {
+      return res
+        .status(409)
+        .json({ error: 'The previous pick is still being shown' });
+    }
+
     // Look up player for this Clerk user
     const { data: poolPlayer, error: getPoolPlayerError } = await supabase
       .from('pool_players')
@@ -589,6 +609,12 @@ router.post('/auto-pick', async (req: Request, res: Response) => {
       return res
         .status(409)
         .json({ error: 'The draft countdown is still running' });
+    }
+
+    if (isPickRevealActive(draftSession)) {
+      return res
+        .status(409)
+        .json({ error: 'The previous pick is still being shown' });
     }
 
     // Verify timer has expired
