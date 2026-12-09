@@ -1,6 +1,7 @@
 import { supabase } from '../db';
 import { createClerkClient } from '@clerk/backend';
 import { Pingram } from 'pingram';
+import renderPoolInviteEmail from '../emails/existingPlayerInvite';
 
 const clerkClient = createClerkClient({
   secretKey: process.env.CLERK_SECRET_KEY,
@@ -104,7 +105,9 @@ export default async function processInvitation(
           redirectUrl: process.env.INVITE_REDIRECT_URL,
           publicMetadata: {
             poolId: poolId,
+            poolName: pool?.name || 'a new pool',
             invitationId: invitationId,
+            email: playerEmail,
           },
         },
       );
@@ -125,16 +128,20 @@ export default async function processInvitation(
   } else {
     // Step 6: For existing users, send the invitation through Pingram
     try {
-      const response = await pingram.send({
+      const poolName = pool?.name || 'a new pool';
+      const inviteUrl = `${process.env.INVITE_REDIRECT_URL}?poolId=${poolId}`;
+      
+      const response = await pingram.email.send({
         type: 'pool_invite',
-        to: {
-          email: playerEmail,
-        },
-        parameters: {
-          pool_name: pool?.name || 'a new pool',
-          pool_id: poolId,
-          invite_url: `${process.env.INVITE_REDIRECT_URL}?poolId=${poolId}`,
-        },
+        to: playerEmail,
+        subject: `Join ${poolName} on Wizpool`,
+        html: renderPoolInviteEmail({
+          poolName,
+          inviteUrl,
+          inviteEmail: playerEmail,
+        }),
+        fromName: 'Wizpool',
+        fromAddress: 'noreply@wizpool.app',
       });
 
       if (!response.trackingId)
