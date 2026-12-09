@@ -104,7 +104,9 @@ export default async function processInvitation(
           redirectUrl: process.env.INVITE_REDIRECT_URL,
           publicMetadata: {
             poolId: poolId,
+            poolName: pool?.name || 'a new pool',
             invitationId: invitationId,
+            email: playerEmail,
           },
         },
       );
